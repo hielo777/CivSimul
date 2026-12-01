@@ -19,7 +19,8 @@ The same seed always gives the same history.
 |---|---|
 | `src/config.js` | Age bands, mortality table, seeded random generator |
 | `src/util.js` | Small shared helpers |
-| `src/world.js` | Biomes and the cell grid |
+| `src/noise.js` | Seeded gradient noise for terrain |
+| `src/world.js` | World generation: elevation, rivers, climate, biomes, resources, hazards |
 | `src/tech.js` | Tech tags: prerequisites, environmental gates, effects on food |
 | `src/society.js` | Societies, names and languages, carrying capacity, land use, demography |
 | `src/chronicle.js` | The history log; events with linked causes |
@@ -35,6 +36,19 @@ The same seed always gives the same history.
 | `demo.js` | Command-line demo |
 
 The modules are standard ES modules, so the same code can run in a browser later.
+
+## World generation (`src/world.js`)
+
+The planet is built in layers, each derived from the ones before:
+
+1. **Elevation** from fractal noise, sinking toward the map edges, so there are continents ringed by ocean. Sea level is set so that about 42% of the map is land.
+2. **Drainage.** Water flows downhill to the sea. Where enough rain collects, there is a river; river valleys get rich soil.
+3. **Temperature** is warm at the equator (the middle row) and cold toward the poles and on mountains.
+4. **Moisture** depends on distance to the sea and on rain belts: wet tropics, dry subtropics (deserts) and wetter mid-latitudes.
+5. **Biome** is chosen from elevation, temperature and moisture.
+6. **Details:** soil, fresh water, game, wood, ore deposits (tin is rare, so bronze is a prize), and hazards. Earthquakes and volcanoes follow fault lines, droughts hit dry land, floods hit rivers and storms hit coasts.
+
+Settings such as land share, continent size and dry-belt strength are in `WORLD_DEFAULTS`. Override them with `createSim(seed, { width, height, world: { landFraction: 0.3 } })`. The default map is 48 × 30 cells, and the first band starts in a temperate river valley.
 
 ## The yearly loop (`src/sim.js`)
 

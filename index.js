@@ -4,6 +4,7 @@
  */
 export * from './src/config.js';
 export * from './src/util.js';
+export * from './src/noise.js';
 export * from './src/world.js';
 export * from './src/tech.js';
 export * from './src/society.js';

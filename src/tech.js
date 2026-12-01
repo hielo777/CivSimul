@@ -1,6 +1,18 @@
 /** Tech tags: the knowledge graph */
 import { BIOMES } from './world.js';
 
+/**
+ * @typedef {Object} TechDef
+ * @property {string}   name
+ * @property {string[]} prereqs       tags that must already be known
+ * @property {(cells:Cell[]) => boolean} [env]  environmental gate, checked against the society's territory
+ * @property {number}   minPop        population needed to KEEP the knowledge alive
+ * @property {number}   discovery     base annual chance to invent, once eligible
+ * @property {Object<string, (c:Cell)=>number>} [yield]  people supported per cell, added to a food source
+ * @property {Object<string, (c:Cell)=>number>} [mult]   multiplier on a food source
+ * @property {Object<string, number>} [side]  side effects (disease, hierarchy…), used by later systems
+ */
+
 /** @type {Object<string, TechDef>} */
 export const TECH = {
   foraging: {

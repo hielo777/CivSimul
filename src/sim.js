@@ -177,11 +177,21 @@ export function step(sim, years) {
  * @property {Faith[]} faiths
  * @property {() => number} rng
  */
-export function createSim(seed, width = 32, height = 20) {
+/**
+ * @param {number} seed
+ * @param {{width?:number, height?:number, world?:Object}} [opts]  map size and world-generation overrides (see WORLD_DEFAULTS)
+ */
+export function createSim(seed, { width = 48, height = 30, world: worldOptions = {} } = {}) {
   const rng = mulberry32(seed);
-  const world = createWorld(width, height, rng);
-  const start = world.cells.find(c => BIOMES[c.biome].habitable && c.river && c.coastal)
-             || world.cells.find(c => BIOMES[c.biome].habitable);
+  const world = createWorld(width, height, rng, worldOptions);
+  // The first band starts somewhere welcoming: a temperate river valley, chosen at random among the best
+  const welcoming = world.cells
+    .filter(c => BIOMES[c.biome].habitable && c.river && c.temperature > 0.35 && c.temperature < 0.85 &&
+                 ['grassland', 'forest', 'wetland', 'steppe'].includes(c.biome))
+    .sort((a, b) => (b.soil.base + b.freshWater + b.resources.game) - (a.soil.base + a.freshWater + a.resources.game))
+    .slice(0, 10);
+  const start = welcoming.length ? welcoming[Math.floor(rng() * welcoming.length)]
+                                 : world.cells.find(c => BIOMES[c.biome].habitable);
   const s = createSociety({ id: 1, year: 0, cellId: start.id, rng });
   setNomadRange(s, world);
   const sim = { year: 0, world, societies: [s], relations: {}, chronicle: new Chronicle(), nextSocietyId: 2, rng,
