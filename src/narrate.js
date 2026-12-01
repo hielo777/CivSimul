@@ -1,0 +1,73 @@
+/** Turns chronicle events into readable sentences */
+import { listNames } from './util.js';
+import { TECH } from './tech.js';
+import { DISASTERS } from './disasters.js';
+
+/**
+ * Turn an event into a readable line. Each society could later get its own biased version.
+ * Every narrator gets (event, n, x): n(id) names a society; x.p(id) names a person, x.f(id) a faith.
+ * Narration happens when the history is read, so people carry the epithets they earned later.
+ */
+export const NARRATE = {
+  founding:       (e, n) => `${n(e.actors[0])} appear as a band of ${e.data.population} nomads.`,
+  discovery:      (e, n, x) => e.data.inventor
+    ? `${x.p(e.data.inventor)} of the ${n(e.actors[0])} invents ${TECH[e.data.tag].name}.`
+    : `${n(e.actors[0])} discover ${TECH[e.data.tag].name}.`,
+  knowledge_lost: (e, n) => `${n(e.actors[0])} have forgotten ${listNames(e.data.tags.map(t => TECH[t].name))}.`,
+  famine:         (e, n) => `Famine strikes ${n(e.actors[0])}` +
+                            (e.data.until > e.year ? `, lasting until year ${e.data.until}` : '') +
+                            `; about ${e.data.deaths} perish.`,
+  migration:      (e, n) => `${n(e.actors[0])} migrate from (${e.data.from}) to (${e.data.to}).`,
+  settlement:     (e, n) => `${n(e.actors[0])} settle down to farm.`,
+  split:          (e, n, x) => `${e.data.leavers} people leave the ${n(e.actors[0])} and found the ${n(e.actors[1])} at (${e.data.to})` +
+                               (e.people.length ? `, led by ${x.p(e.people[0])}.` : '.'),
+  extinction:     (e, n) => `The last of the ${n(e.actors[0])} die out or scatter.`,
+  expansion:      (e, n) => `The ${n(e.actors[0])} claim new land` +
+                            (e.data.until > e.year ? ` until year ${e.data.until}` : '') +
+                            ` (+${e.data.gained}, now ${e.data.size} cells).`,
+  contact:        (e, n) => `The ${n(e.actors[0])} meet the ${n(e.actors[1])}; any shared ancestry is long forgotten.`,
+  war:            (e, n, x) => {
+    const [a, d] = e.actors;
+    const deaths = Object.values(e.data.losses).reduce((s, v) => s + v, 0);
+    const led = id => (e.data.leaders?.[id]?.length ? ` (led by ${listNames(e.data.leaders[id].map(x.p))})` : '');
+    const f = e.data.fallen || [];
+    const fallen = f.length ? ` ${listNames(f.map(x.p))} ${f.length === 1 ? 'falls' : 'fall'} in battle.` : '';
+    return `The ${n(a)}${led(a)} attack the ${n(d)}${led(d)}; ` +
+      (e.data.winner === a ? `the ${n(a)} win` + (e.data.cellsTaken ? ` and take ${e.data.cellsTaken} cell(s)` : '')
+                           : 'the attack is repelled') + `. About ${deaths} die.` + fallen;
+  },
+  conquest:       (e, n) => `The ${n(e.actors[1])} are conquered by the ${n(e.actors[0])}; ${e.data.absorbed} people are absorbed` +
+                            (e.data.learned.length ? `, and the conquerors learn ${listNames(e.data.learned.map(t => TECH[t].name))}` : '') + '.',
+  disaster:       (e, n) => {
+    const deaths = Object.values(e.data.deaths).reduce((x, y) => x + y, 0);
+    return `${DISASTERS[e.data.kind].label} strikes the ${listNames(e.actors.map(n))}` +
+      (deaths ? `; about ${deaths} die` : '') + (e.data.devastated ? '; the land is left uninhabitable' : '') + '.';
+  },
+  secession:      (e, n, x) => `The ${n(e.actors[1])} break away from the ${n(e.actors[0])}` +
+                               (e.people.length ? ` under ${x.p(e.people[0])}` : '') +
+                               `, taking ${e.data.cells} cell(s) and ${e.data.people} people.`,
+  dissolution:    (e, n, x) => `The ${n(e.actors[0])} fall apart` +
+                               (e.people.length ? ` in a revolt led by ${x.p(e.people[0])}` : '') +
+                               `; their people join the ${listNames(e.actors.slice(1).map(n))}.`,
+  refuge:         (e, n) => `The ${n(e.actors[0])} lose their home and wander as refugees to (${e.data.to}).`,
+
+  // --- Notable individuals
+  dynasty_founded:   (e, n, x) => `${x.p(e.people[0])} becomes the first ruler of the ${n(e.actors[0])}, founding the ${e.data.house}.`,
+  ruler_death:       (e, n, x) => `${x.p(e.people[0])}, ruler of the ${n(e.actors[0])}, ` +
+                                  (e.data.cause === 'battle' ? 'falls in battle' : 'dies') + ` after a ${e.data.reign}-year reign.`,
+  succession_crisis: (e, n, x) => e.data.outcome === 'usurped'
+    ? `${e.data.heir ? `Brushing aside the heir ${x.p(e.data.heir)}, ` : `With no heir to follow ${x.p(e.data.dead)}, `}` +
+      `${x.p(e.data.claimant)} seizes power over the ${n(e.actors[0])} and founds the ${e.data.house}.`
+    : `The death of ${x.p(e.data.dead)} divides the ${n(e.actors[0])}: ${x.p(e.data.heir)} takes the throne, ` +
+      `but ${x.p(e.data.claimant)} refuses to yield.`,
+  usurpation:        (e, n, x) => `${x.p(e.data.general)}, victor of ${e.data.won} wars, overthrows ${x.p(e.data.ruler)} ` +
+                                  `and takes the throne of the ${n(e.actors[0])}, founding the ${e.data.house}.`,
+  faith_founded:     (e, n, x) => `The prophet ${x.p(e.people[0])} founds ${x.f(e.data.faithId)} among the ${n(e.actors[0])}` +
+                                  (e.data.replaces ? `, replacing ${x.f(e.data.replaces)}.` : '.'),
+  prophet_death:     (e, n, x) => `The prophet ${x.p(e.people[0])} dies; ${x.f(e.data.faithId)} is followed by ` +
+                                  `${e.data.followers} ${e.data.followers === 1 ? 'society' : 'societies'}.`,
+  conversion:        (e, n, x) => `The ${n(e.actors[0])} adopt ${x.f(e.data.faithId)} from the ${n(e.actors[1])}` +
+                                  (e.data.from ? `, abandoning ${x.f(e.data.from)}.` : '.'),
+  cultural_shift:    (e, n, x) => `${x.p(e.people[0])} turns the ${n(e.actors[0])} toward ${e.data.label}.`,
+  martyrdom:         (e, n, x) => `${x.p(e.people[0])} of the ${n(e.actors[0])} dies a martyr resisting the ${n(e.actors[1])}.`,
+};

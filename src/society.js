@@ -1,0 +1,221 @@
+/** Societies: creation, names, carrying capacity, land use, demography, discovery eligibility */
+import { AGE_BANDS, AGE_BAND_YEARS, BASE_MORTALITY, FERTILE_BANDS } from './config.js';
+import { BIOMES, neighbors } from './world.js';
+import { TECH } from './tech.js';
+
+export function canDiscover(society, world, tagId) {
+  const t = TECH[tagId];
+  if (society.knowledge[tagId]) return false;
+  if (!t.prereqs.every(p => society.knowledge[p] && !society.knowledge[p].suppressed)) return false;
+  if (t.env && !t.env(territoryCells(society, world))) return false;
+  return totalPopulation(society) >= t.minPop;
+}
+
+
+/**
+ * @typedef {Object} Society
+ * @property {number} id
+ * @property {string} name
+ * @property {number|null} parentId     set when created by a split
+ * @property {number} foundedYear
+ * @property {{syllables:string[]}} language   drifts a little at every split; source of names
+ * @property {boolean} extinct          true once the society has ended, for any reason
+ * @property {number|null} endedYear
+ * @property {'died_out'|'conquered'|'disaster'|'dissolved'|null} fate
+ * @property {number[]} successorIds     societies that absorbed its people
+ * @property {'nomadic'|'settled'} lifestyle
+ * @property {number[]} territory       cell ids
+ * @property {number} capital           cell id (for nomads, the current camp)
+ * @property {{female:number[], male:number[]}} cohorts   people per 5-year age band
+ * @property {Object<string, number>} traits   0–1 weights that drift with experience
+ * @property {number} happiness         0–1
+ * @property {Object<string, KnowledgeEntry>} knowledge
+ * @property {{capacity:number, pressure:number, yearsUnderPressure:number}} stats  recomputed each tick
+ */
+
+/* --- Language: a small syllable set per society. Splinters inherit it with mutations,
+ *     so related societies have similar-sounding names that drift apart over generations. */
+export const SYLLABLES = ['ka', 'ri', 'to', 'na', 'me', 'lu', 'sa', 've', 'do', 'ar', 'in', 'ul', 'ek', 'ma',
+                   'ti', 'go', 'ra', 'sho', 'ne', 'ol', 'ba', 'ze', 'fi', 'yo', 'th', 'ash', 'or', 'qu'];
+
+export function createLanguage(rng) {
+  const pool = [...SYLLABLES];
+  const out = [];
+  while (out.length < 7) out.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+  return { syllables: out };
+}
+
+export function deriveLanguage(parent, rng) {
+  const syllables = [...parent.syllables];
+  const changes = 1 + Math.floor(rng() * 2);
+  for (let i = 0; i < changes; i++) {
+    syllables[Math.floor(rng() * syllables.length)] = SYLLABLES[Math.floor(rng() * SYLLABLES.length)];
+  }
+  return { syllables };
+}
+
+export function makeName(lang, rng) {
+  const n = 2 + Math.floor(rng() * 2);
+  let w = '';
+  for (let i = 0; i < n; i++) w += lang.syllables[Math.floor(rng() * lang.syllables.length)];
+  return w[0].toUpperCase() + w.slice(1);
+}
+
+export function createSociety({ id, name = null, year, cellId, population = 60, parentId = null, language = null, rng }) {
+  language ||= createLanguage(rng);
+  name ||= makeName(language, rng);
+  const female = new Array(AGE_BANDS).fill(0);
+  const male = new Array(AGE_BANDS).fill(0);
+  // A young pyramid: each age band smaller than the one below it
+  const weights = BASE_MORTALITY.map((_, i) => Math.pow(0.82, i));
+  const sum = weights.reduce((a, b) => a + b, 0);
+  weights.forEach((w, i) => {
+    const n = (population * w) / sum;
+    female[i] = n * 0.5;
+    male[i] = n * 0.5;
+  });
+  return {
+    id, name, parentId, foundedYear: year,
+    language,
+    extinct: false,
+    rulerId: null,       // current ruler (an Individual id), settled societies only
+    lastDynastyId: null,
+    faithId: null,       // null = ancestral folk beliefs
+    endedYear: null,
+    fate: null,          // 'died_out' | 'conquered' | 'disaster' | 'dissolved'
+    successorIds: [],    // who absorbed the people when it ended
+    lifestyle: 'nomadic',
+    territory: [cellId], capital: cellId,
+    cohorts: { female, male },
+    traits: {
+      martial: rng() * 0.5, mercantile: rng() * 0.3, pious: rng() * 0.5,
+      insular: rng() * 0.5, seafaring: 0, egalitarian: 0.6 + rng() * 0.4, curious: rng(),
+    },
+    happiness: 0.6,
+    knowledge: { foraging: { acquired: year, source: 'innate', fromId: null, retention: 1, suppressed: false } },
+    // shock: recent losses (famine, war, disaster) that weigh on happiness; fades each year
+    stats: { capacity: 0, pressure: 0, yearsUnderPressure: 0, shock: 0 },
+    // Lightweight per-society memory; grudges, sacred places etc. will live here later
+    memory: { abandoned: {} }, // cellId -> year left
+  };
+}
+
+export const totalPopulation = s =>
+  s.cohorts.female.reduce((a, b) => a + b, 0) + s.cohorts.male.reduce((a, b) => a + b, 0);
+
+export const territoryCells = (s, world) => s.territory.map(id => world.cells[id]);
+
+/** How many people one cell can feed, given what the society knows. */
+export function cellCapacity(cell, society) {
+  const sources = {}; // e.g. { forage: [yields], farm: [yields] }
+  const mults = {};
+  for (const [tagId, k] of Object.entries(society.knowledge)) {
+    if (k.suppressed) continue;
+    const t = TECH[tagId];
+    for (const [src, fn] of Object.entries(t.yield || {})) (sources[src] ||= []).push(fn(cell));
+    for (const [src, fn] of Object.entries(t.mult || {})) (mults[src] ||= []).push(fn(cell));
+  }
+  let total = 0;
+  for (const [src, ys] of Object.entries(sources)) {
+    const m = (mults[src] || []).reduce((a, b) => a * b, 1);
+    total += ys.reduce((a, b) => a + b, 0) * m;
+  }
+  if (cell.effects.devastated > 0) return 0;
+  if (cell.effects.drought > 0) total *= 0.4;
+  return total;
+}
+
+export function updateCapacity(society, world) {
+  const cap = territoryCells(society, world).reduce((sum, c) => sum + cellCapacity(c, society), 0);
+  society.stats.capacity = cap;
+  society.stats.pressure = totalPopulation(society) / Math.max(cap, 1);
+  society.stats.yearsUnderPressure = society.stats.pressure > 1 ? society.stats.yearsUnderPressure + 1 : 0;
+}
+
+/** Overuse wears out the land. This is a source of slow, delayed crises. */
+export function updateLand(society, world) {
+  const farming = society.knowledge.agriculture && !society.knowledge.agriculture.suppressed;
+  const p = society.stats.pressure;
+  for (const c of territoryCells(society, world)) {
+    if (farming && p > 0.7) c.soil.current = Math.max(0.05, c.soil.current - 0.015 * p);
+    if (p > 0.8) c.resources.game = Math.max(0.05, c.resources.game - 0.01 * p);
+  }
+}
+
+/** All land slowly recovers toward its natural state (abandoned land included). */
+export function recoverLand(world) {
+  for (const c of world.cells) {
+    if (c.biome === 'ocean') continue;
+    c.soil.current += (c.soil.base - c.soil.current) * 0.02;
+    c.resources.game = Math.min(1, c.resources.game + 0.004);
+    if (c.effects.drought > 0) c.effects.drought--;
+    if (c.effects.devastated > 0) c.effects.devastated--;
+  }
+}
+
+/**
+ * Nomads roam a range (camp + free neighbouring cells); settled societies hold only what they claim.
+ * Call whenever the camp moves.
+ */
+export function setNomadRange(society, world) {
+  for (const id of society.territory) world.cells[id].ownerId = null;
+  const camp = world.cells[society.capital];
+  const range = [camp, ...neighbors(world, camp).filter(c => BIOMES[c.biome].habitable && c.ownerId === null)];
+  range.forEach(c => (c.ownerId = society.id));
+  society.territory = range.map(c => c.id);
+}
+
+/** Capacity of the range a nomad band would have if it camped at `cell` */
+export function rangeCapacity(cell, society, world) {
+  const range = [cell, ...neighbors(world, cell).filter(c =>
+    BIOMES[c.biome].habitable && (c.ownerId === null || c.ownerId === society.id))];
+  return range.reduce((sum, c) => sum + cellCapacity(c, society), 0);
+}
+
+export function demographyYear(society) {
+  const { female, male } = society.cohorts;
+  const p = society.stats.pressure;
+  const hunger = p > 1 ? Math.min(1, (p - 1) * 0.6) : 0; // extra death rate from famine
+  let deaths = 0;
+  for (let i = 0; i < AGE_BANDS; i++) {
+    // Children and the elderly suffer most during a famine
+    const vulnerability = i < 2 || i > 12 ? 1.5 : 1;
+    const rate = Math.min(1, BASE_MORTALITY[i] + hunger * 0.15 * vulnerability);
+    deaths += (female[i] + male[i]) * rate;
+    female[i] *= 1 - rate;
+    male[i] *= 1 - rate;
+  }
+  const mothers = FERTILE_BANDS.reduce((a, i) => a + female[i], 0);
+  const births = mothers * 0.2 * (p > 1 ? 1 / p : 1);
+  // Ageing: move 1/5 of each band up one band (oldest band accumulates)
+  for (const arr of [female, male]) {
+    for (let i = AGE_BANDS - 1; i > 0; i--) {
+      const moving = arr[i - 1] / AGE_BAND_YEARS;
+      arr[i - 1] -= moving;
+      arr[i] += moving;
+    }
+  }
+  female[0] += births * 0.49;
+  male[0] += births * 0.51;
+  return { births, deaths };
+}
+
+
+/**
+ * @typedef {Object} Cause
+ * @property {'event'|'condition'} kind
+ * @property {string} key          e.g. 'famine', 'soil_depletion', 'overpopulation'
+ * @property {number} [eventId]    when kind === 'event': link to an earlier event
+ * @property {number} [value]      the measured value that triggered it
+ */
+
+/**
+ * @typedef {Object} HistoryEvent
+ * @property {number} id
+ * @property {number} year
+ * @property {string} type         'founding' | 'discovery' | 'knowledge_lost' | 'famine' | 'migration' | …
+ * @property {number[]} actors     society ids
+ * @property {number[]} cells
+ * @property {Cause[]} causes
+ * @property {Object} data         type-specific payload
+ */

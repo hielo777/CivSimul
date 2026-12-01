@@ -1,0 +1,105 @@
+/** Happiness, unrest, secession and dissolution */
+import { clamp01 } from './util.js';
+import { dist, neighbors } from './world.js';
+import { territoryCells, totalPopulation } from './society.js';
+import { endSociety, getRelation, grievanceOf, learnFrom, movePeople, recentTroubles, spawnChild, treeKinship } from './relations.js';
+import { trySplit } from './growth.js';
+import { enthrone, livingWith } from './individuals.js';
+
+/** @param {number} mood  extra from leadership and faith (individuals.leadershipMood) */
+export function updateHappiness(s, mood = 0) {
+  const hunger = Math.max(0, s.stats.pressure - 1) * 1.5;
+  // Large states are harder to hold together: a slow pull, not a cliff
+  const overextension = s.lifestyle === 'settled' ? Math.min(0.25, Math.max(0, s.territory.length - 10) * 0.008) : 0;
+  const crowding = Math.max(0, Math.log10(Math.max(totalPopulation(s), 1)) - 3) * 0.08;
+  const target = clamp01(0.8 - hunger - s.stats.shock - overextension - crowding + (s.traits.egalitarian - 0.5) * 0.1 + mood);
+  s.happiness += (target - s.happiness) * 0.15;
+  s.stats.shock *= 0.85;
+}
+
+/**
+ * Low happiness can break a society apart:
+ *  - a large settled society loses its far provinces (secession)
+ *  - a small one falls apart and its people join neighbours (dissolution)
+ *  - otherwise a faction leaves (split for internal conflict)
+ */
+export function handleUnrest(sim, s) {
+  // A rebel makes unrest more likely to boil over, and leads whatever follows
+  const rebel = livingWith(sim, s, 'rebel');
+  if (s.happiness >= 0.3 || sim.rng() > (rebel ? 0.1 : 0.06)) return;
+  const causes = [{ kind: 'condition', key: 'unrest', value: +s.happiness.toFixed(2) }];
+  if (rebel) causes.push({ kind: 'condition', key: 'rebellion' });
+  const people = rebel ? [rebel.id] : [];
+  if (s.stats.pressure > 1) causes.push({ kind: 'condition', key: 'hunger' });
+  if (s.lifestyle === 'settled' && s.territory.length > 8) causes.push({ kind: 'condition', key: 'overextension' });
+  causes.push(...recentTroubles(sim, s));
+
+  let child = null;
+  if (s.lifestyle === 'settled' && s.territory.length >= 4) child = secede(sim, s, causes, people);
+  else if (totalPopulation(s) < 400 && dissolve(sim, s, causes, people)) return;
+  else child = trySplit(sim, s, 'internal_conflict', causes.slice(1), people);
+  // The rebel goes with the breakaway and leads it
+  if (rebel && child) {
+    rebel.societyId = child.id;
+    if (child.lifestyle === 'settled') enthrone(sim, child, rebel, { newDynasty: true });
+    else rebel.role = 'chief';
+  }
+  s.happiness = Math.min(1, s.happiness + 0.15); // tension released
+}
+
+/** The provinces farthest from the capital break away as a new society */
+export function secede(sim, s, causes, people = []) {
+  const { world, rng, chronicle } = sim;
+  const capital = world.cells[s.capital];
+  const cells = territoryCells(s, world);
+  const n = Math.max(1, Math.floor(cells.length * (0.3 + rng() * 0.2)));
+  const seed = cells.reduce((a, b) => (dist(b, capital) > dist(a, capital) ? b : a));
+  // Grow a connected block from the far seed, never taking the capital
+  const owned = new Set(s.territory);
+  const taken = [seed];
+  const takenIds = new Set([seed.id]);
+  for (let i = 0; i < taken.length && taken.length < n; i++) {
+    for (const nb of neighbors(world, taken[i])) {
+      if (taken.length >= n) break;
+      if (owned.has(nb.id) && !takenIds.has(nb.id) && nb.id !== s.capital) { taken.push(nb); takenIds.add(nb.id); }
+    }
+  }
+  const child = spawnChild(sim, s, { cellId: seed.id, frac: taken.length / cells.length,
+    relation: { kinship: 0.8, trust: 0.2, grievance: 0.5, origin: 'secession' } });
+  child.lifestyle = 'settled';
+  child.territory = taken.map(c => c.id);
+  taken.forEach(c => (c.ownerId = child.id));
+  s.territory = s.territory.filter(id => !takenIds.has(id));
+  child.happiness = 0.55;
+  s.stats.shock *= 0.5;
+  chronicle.record({ year: sim.year, type: 'secession', actors: [s.id, child.id], cells: [...takenIds], causes, people,
+    data: { cells: taken.length, people: Math.round(totalPopulation(child)) } });
+  return child;
+}
+
+/** A small society falls apart; its people join nearby societies, preferring kin and friends */
+export function dissolve(sim, s, causes, people = []) {
+  const { world, chronicle } = sim;
+  const home = world.cells[s.capital];
+  const nearby = sim.societies.filter(o => !o.extinct && o.id !== s.id &&
+    o.territory.some(id => dist(world.cells[id], home) <= 4));
+  if (!nearby.length) return false;
+  const appeal = o => {
+    const r = getRelation(sim, s.id, o.id);
+    return Math.max(0.05, 0.2 + (r ? r.kinship + r.trust - grievanceOf(r, s.id) : treeKinship(sim, s, o)));
+  };
+  const picks = nearby.map(o => ({ o, w: appeal(o) })).sort((a, b) => b.w - a.w).slice(0, 3);
+  const total = picks.reduce((a, p) => a + p.w, 0);
+  const joined = {};
+  let left = 1;
+  for (const { o, w } of picks) {
+    const share = (w / total) * 0.85; // ~15 % scatter or die in the chaos
+    joined[o.id] = Math.round(movePeople(s, o, share / left));
+    left -= share;
+    learnFrom(sim, o, s, 0.4);
+  }
+  chronicle.record({ year: sim.year, type: 'dissolution', people, actors: [s.id, ...picks.map(p => p.o.id)],
+    cells: [...s.territory], causes, data: { joined } });
+  endSociety(sim, s, 'dissolved', picks.map(p => p.o));
+  return true;
+}

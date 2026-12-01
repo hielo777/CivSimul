@@ -1,0 +1,17 @@
+/**
+ * Civ Simul — everything in one import, for a UI or for experiments:
+ *   import { createSim, step, NARRATE } from './index.js';
+ */
+export * from './src/config.js';
+export * from './src/util.js';
+export * from './src/world.js';
+export * from './src/tech.js';
+export * from './src/society.js';
+export * from './src/chronicle.js';
+export * from './src/narrate.js';
+export * from './src/relations.js';
+export * from './src/growth.js';
+export * from './src/disasters.js';
+export * from './src/unrest.js';
+export * from './src/conflict.js';
+export * from './src/sim.js';
