@@ -17,7 +17,7 @@ const BIOME_LABELS = { grassland: 'Grassland', forest: 'Forest', steppe: 'Steppe
   wetland: 'Wetland', mountain: 'Mountain', tundra: 'Tundra', ocean: 'Ocean' };
 const ROLE_LABELS = { ruler: 'Ruler', chief: 'Chief', prophet: 'Prophet', inventor: 'Inventor', general: 'General',
   martyr: 'Martyr', trendsetter: 'Trendsetter', rebel: 'Rebel', statesman: 'Statesman' };
-const FATES = { conquered: 'conquered', dissolved: 'dissolved', disaster: 'destroyed by disaster', epidemic: 'wiped out by plague', died_out: 'died out' };
+const FATES = { conquered: 'conquered', dissolved: 'dissolved', disaster: 'destroyed by disaster', epidemic: 'wiped out by plague', united: 'united with another people', died_out: 'died out' };
 const SNAP_EVERY = 5;
 const CELL = 18; // canvas pixels per cell (before device-pixel scaling)
 

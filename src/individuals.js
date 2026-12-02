@@ -193,6 +193,15 @@ function succession(sim, s, dead, deathId) {
     return;
   }
   const hasHeir = rng() < 0.9;
+  // No heir, but a house married into a friendly crown: the throne may pass to it (unions.js)
+  if (!hasHeir) {
+    const married = (s.memory.marriages || []).map(m => ({ m, p: byId(sim, m.withId) }))
+      .find(({ p }) => p && !p.extinct && p.rulerId && ['monarchy', 'empire'].includes(p.order?.type));
+    if (married && rng() < 0.7) {
+      s.memory.inheritance = { partnerId: married.p.id, marriedYear: married.m.year, deathId, dead: dead.id };
+      return;
+    }
+  }
   const heirAge = randInt(rng, [8, 45]);
   const general = livingWith(sim, s, 'general');
   const rival = general && general.traits.ambition > 0.5 ? general : livingWith(sim, s, 'rebel');

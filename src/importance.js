@@ -8,7 +8,7 @@
 
 const BASE = {
   founding: 3, settlement: 3, conquest: 3, faith_founded: 3, secession: 3, dissolution: 3,
-  extinction: 3, usurpation: 3, new_order: 3, collapse: 3,
+  extinction: 3, usurpation: 3, new_order: 3, collapse: 3, union: 3, royal_marriage: 1,
   split: 2, war: 2, discovery: 2, contact: 2, conversion: 2, dynasty_founded: 2,
   succession_crisis: 2, martyrdom: 2, refuge: 2, famine: 2,
   voyage: 2, trade_route: 2, alliance: 2, alliance_broken: 2,
@@ -35,6 +35,7 @@ export function importance(e, firstInWorld = false) {
     case 'ruler_death': if (e.data.reign >= 40 || e.data.cause === 'battle') v = 2; break;
     case 'prophet_death': if (e.data.followers >= 3) v = 2; break;
     case 'alliance_broken': if (e.data.reason === 'lapsed') v = 1; break;
+    case 'union':      if (e.data.kind === 'consent' && e.data.cells <= 2) v = 2; break;
     // An outbreak is major when it grows into a pandemic; an arrival is notable when it kills a fifth or more
     case 'epidemic':   v = (e.data.totalDeaths || 0) >= 3000 ? 3 : (e.data.totalDeaths || 0) >= 500 ? 2 : 1; break;
     case 'plague':     v = e.data.minor ? 0 : e.data.share >= 0.2 ? 2 : 1; break;

@@ -35,7 +35,7 @@ export function canDiscover(society, world, tagId, sim = null) {
  * @property {{syllables:string[]}} language   drifts a little at every split; source of names
  * @property {boolean} extinct          true once the society has ended, for any reason
  * @property {number|null} endedYear
- * @property {'died_out'|'conquered'|'disaster'|'epidemic'|'dissolved'|null} fate
+ * @property {'died_out'|'conquered'|'disaster'|'epidemic'|'dissolved'|'united'|null} fate
  * @property {number[]} successorIds     societies that absorbed its people
  * @property {'nomadic'|'settled'} lifestyle
  * @property {number[]} territory       cell ids

@@ -78,6 +78,16 @@ export const NARRATE = {
       default:          return `Distrust ends the ${years}-year alliance of the ${n(a)} and the ${n(b)}.`;
     }
   },
+  union:          (e, n, x) => {
+    const [a, b] = e.actors;
+    switch (e.data.kind) {
+      case 'inheritance': return `With the death of ${x.p(e.data.dead)} without an heir, the crown of the ${n(b)} passes to ` +
+                                 `${x.p(e.data.heir)} of the ${n(a)}${e.data.house ? ` (${e.data.house})` : ''}; the two realms are united.`;
+      case 'federation':  return `After ${e.data.allianceYears} years of alliance, the ${n(b)} and the ${n(a)} unite as one people.`;
+      default:            return `Stricken by ${e.data.reason === 'disorder' ? 'disorder' : e.data.reason}, the ${n(b)} ask to join the ${n(a)}, who take them in.`;
+    }
+  },
+  royal_marriage: (e, n, x) => `A royal marriage joins the houses of ${x.p(e.people[0])} of the ${n(e.actors[0])} and ${x.p(e.people[1])} of the ${n(e.actors[1])}.`,
   collapse:       (e, n) => `The ${e.data.wasEmpire ? 'empire' : 'realm'} of the ${n(e.actors[0])} falls apart into ${e.data.pieces} states: ` +
                             `the ${listNames(e.actors.slice(1).map(n))} go their own way.`,
   refuge:         (e, n) => `The ${n(e.actors[0])} lose their home and wander as refugees to (${e.data.to}).`,
