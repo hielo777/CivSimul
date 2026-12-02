@@ -1,4 +1,5 @@
 /** Growth: splitting (mostly nomads) and expansion (settled societies) */
+import { reachable } from './travel.js';
 import { BIOMES, dist, neighbors } from './world.js';
 import { cellCapacity, setNomadRange, territoryCells, totalPopulation } from './society.js';
 import { spawnChild } from './relations.js';
@@ -22,9 +23,11 @@ export function trySplit(sim, parent, reason, extraCauses = [], people = []) {
 
   const reach = parent.lifestyle === 'nomadic' ? 4 : 3;
   const share = 0.25 + rng() * 0.15; // 25–40 % leave
-  const home = territoryCells(parent, world);
-  const candidates = world.cells.filter(c => BIOMES[c.biome].habitable && c.ownerId === null &&
-    c.effects.devastated === 0 && home.some(t => dist(c, t) <= reach));
+  // Where they can get to: by land, and over water if they have boats or ships.
+  // Colonists (reason 'colonization') only go by sea.
+  const routes = reachable(world, parent, reason === 'colonization' ? 0 : reach);
+  const candidates = [...routes.keys()].map(id => world.cells[id])
+    .filter(c => c.ownerId === null && c.effects.devastated === 0);
   if (!candidates.length) return null;
   const best = candidates.sort((a, b) => homeScore(b, parent, world) - homeScore(a, parent, world))[0];
   // The new home must feed the leavers with room to grow
@@ -48,12 +51,16 @@ export function trySplit(sim, parent, reason, extraCauses = [], people = []) {
   parent.stats.yearsUnderPressure = 0;
 
   const famine = chronicle.lastOf('famine', parent.id, sim.year - 10);
+  // Crossing water makes it a voyage; reaching another landmass makes it an overseas colony
+  const bySea = routes.get(best.id).bySea;
+  const overseas = bySea && best.landmass !== world.cells[parent.capital].landmass;
   chronicle.record({
-    year: sim.year, type: 'split', people, actors: [parent.id, child.id], cells: [parent.capital, best.id],
+    year: sim.year, type: bySea ? 'voyage' : 'split', people, actors: [parent.id, child.id], cells: [parent.capital, best.id],
     causes: [{ kind: 'condition', key: reason, value: reason === 'band_too_large' ? Math.round(pop) : +parent.stats.pressure.toFixed(2) },
              ...(famine && !conflict ? [{ kind: 'event', key: 'famine', eventId: famine.id }] : []),
              ...extraCauses],
-    data: { leavers: Math.round(totalPopulation(child)), to: `${best.x},${best.y} ${best.biome}` },
+    data: { leavers: Math.round(totalPopulation(child)), to: `${best.x},${best.y} ${best.biome}`, overseas,
+            landmass: best.landmass, landmassKind: world.landmasses[best.landmass].kind },
   });
   return child;
 }

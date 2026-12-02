@@ -3,11 +3,24 @@ import { AGE_BANDS, AGE_BAND_YEARS, BASE_MORTALITY, FERTILE_BANDS } from './conf
 import { BIOMES, neighbors } from './world.js';
 import { TECH } from './tech.js';
 
-export function canDiscover(society, world, tagId) {
+/**
+ * Can this society discover (or learn) a skill now? Pass `sim` so that resource-based skills
+ * (tradable) can use trade partners' land — e.g. tin bought from a neighbour.
+ */
+export function canDiscover(society, world, tagId, sim = null) {
   const t = TECH[tagId];
   if (society.knowledge[tagId]) return false;
   if (!t.prereqs.every(p => society.knowledge[p] && !society.knowledge[p].suppressed)) return false;
-  if (t.env && !t.env(territoryCells(society, world))) return false;
+  if (t.env) {
+    let cells = territoryCells(society, world);
+    if (t.tradable && sim && society.stats.tradeAccess?.length) {
+      for (const id of society.stats.tradeAccess) {
+        const partner = sim.societies.find(x => x.id === id);
+        if (partner && !partner.extinct) cells = cells.concat(territoryCells(partner, world));
+      }
+    }
+    if (!t.env(cells)) return false;
+  }
   return totalPopulation(society) >= t.minPop;
 }
 
@@ -125,8 +138,15 @@ export function cellCapacity(cell, society) {
   return total;
 }
 
+/** Extra carrying capacity from trade (food security, specialisation). Needs pottery to store and ship goods. */
+export function tradeBonus(s) {
+  if (!s.knowledge.pottery || !s.stats.tradePartners) return 0;
+  return Math.min(0.12, 0.03 * s.stats.tradePartners * (0.5 + s.traits.mercantile));
+}
+
 export function updateCapacity(society, world) {
-  const cap = territoryCells(society, world).reduce((sum, c) => sum + cellCapacity(c, society), 0);
+  const land = territoryCells(society, world).reduce((sum, c) => sum + cellCapacity(c, society), 0);
+  const cap = land * (1 + tradeBonus(society));
   society.stats.capacity = cap;
   society.stats.pressure = totalPopulation(society) / Math.max(cap, 1);
   society.stats.yearsUnderPressure = society.stats.pressure > 1 ? society.stats.yearsUnderPressure + 1 : 0;
@@ -175,7 +195,8 @@ export function rangeCapacity(cell, society, world) {
 export function demographyYear(society) {
   const { female, male } = society.cohorts;
   const p = society.stats.pressure;
-  const hunger = p > 1 ? Math.min(1, (p - 1) * 0.6) : 0; // extra death rate from famine
+  // Extra death rate from famine; pottery (food storage) softens it
+  const hunger = (p > 1 ? Math.min(1, (p - 1) * 0.6) : 0) * (society.knowledge.pottery ? 0.65 : 1);
   let deaths = 0;
   for (let i = 0; i < AGE_BANDS; i++) {
     // Children and the elderly suffer most during a famine

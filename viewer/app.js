@@ -71,17 +71,19 @@ function snapshot(sim) {
   for (const s of sim.societies) {
     if (s.extinct) continue;
     soc.set(s.id, { pop: Math.round(totalPopulation(s)), cells: s.territory.length, capital: s.capital,
-      faithId: s.faithId, rulerId: s.rulerId, happiness: s.happiness, lifestyle: s.lifestyle });
+      faithId: s.faithId, rulerId: s.rulerId, happiness: s.happiness, lifestyle: s.lifestyle,
+      tradePartners: s.stats.tradePartners || 0 });
   }
-  return { year: sim.year, owners, soc };
+  const trade = (sim.trade || []).map(t => [t.a, t.b, t.bySea]);
+  return { year: sim.year, owners, soc, trade };
 }
 
-async function run(seed, years) {
+async function run(seed, years, continents = 2) {
   stopPlaying();
   $('#run').disabled = true;
   const progress = $('#progress');
   progress.hidden = false;
-  const sim = createSim(seed);
+  const sim = createSim(seed, { world: { continents } });
   const snaps = [snapshot(sim)];
   for (let y = 0; y < years; y += SNAP_EVERY) {
     step(sim, SNAP_EVERY);
@@ -100,7 +102,7 @@ async function run(seed, years) {
   setupCanvas();
   progress.hidden = true;
   $('#run').disabled = false;
-  location.hash = `seed=${seed}&years=${years}`;
+  location.hash = `seed=${seed}&years=${years}&continents=${continents}`;
   showDetailsHint();
   renderAll();
 }
@@ -152,6 +154,7 @@ function drawMap() {
       const o = owners[c.id];
       if (o < 0) continue;
       if (state.mode === 'political') ctx.fillStyle = socColor(o, 0.58);
+      else if (state.mode === 'trade') ctx.fillStyle = socColor(o, 0.28);
       else {
         const f = soc.get(o)?.faithId;
         ctx.fillStyle = f ? faithColor(f, 0.6) : 'rgba(110, 100, 90, 0.35)';
@@ -206,6 +209,21 @@ function drawMap() {
     }
   }
 
+  // Trade network: land routes solid, sea routes dashed
+  if (state.mode === 'trade') {
+    const centre = id => { const c = cells[soc.get(id).capital]; return [c.x * CELL + CELL / 2, c.y * CELL + CELL / 2]; };
+    ctx.lineCap = 'round';
+    for (const [a, b, bySea] of snap.trade) {
+      if (!soc.has(a) || !soc.has(b)) continue;
+      const [x1, y1] = centre(a), [x2, y2] = centre(b);
+      ctx.setLineDash(bySea ? [5, 4] : []);
+      ctx.strokeStyle = bySea ? 'rgba(255, 236, 170, 0.95)' : 'rgba(40, 30, 20, 0.75)';
+      ctx.lineWidth = bySea ? 2 : 1.6;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+
   // Capitals and names of the largest societies
   const top = [...soc.entries()].sort((a, b) => b[1].pop - a[1].pop).slice(0, 10);
   ctx.font = `600 ${Math.round(CELL * 0.72)}px "Iowan Old Style", Palatino, Georgia, serif`;
@@ -249,7 +267,9 @@ function showTooltip(evt) {
   if (!c) { tip.hidden = true; return; }
   const snap = snapAt(state.t);
   const o = snap.owners[c.id];
-  const lines = [`<b>${BIOME_LABELS[c.biome]}</b>${c.river ? ' · river' : ''}${c.coastal ? ' · coast' : ''}`];
+  const land = c.landmass !== null ? state.sim.world.landmasses[c.landmass] : null;
+  const lines = [`<b>${BIOME_LABELS[c.biome]}</b>${c.river ? ' · river' : ''}${c.coastal ? ' · coast' : ''}` +
+    (land ? ` · ${land.kind === 'continent' ? `continent ${land.id + 1}` : land.kind}` : '')];
   if (c.biome !== 'ocean') {
     lines.push(`Soil ${c.soil.base.toFixed(2)} · water ${c.freshWater.toFixed(2)} · ${c.temperature > 0.66 ? 'warm' : c.temperature > 0.33 ? 'temperate' : 'cold'}`);
     const ores = ['copper', 'tin', 'iron'].filter(k => c.resources[k] > 0.2);
@@ -282,6 +302,11 @@ function renderLegend() {
     for (const s of snapAt(state.t).soc.values()) counts.set(s.faithId || 0, (counts.get(s.faithId || 0) || 0) + s.pop);
     el.innerHTML = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([f, pop]) =>
       `<span><i style="background:${f ? faithColor(f) : 'rgba(110,100,90,0.5)'}"></i>${f ? esc(faith(f).name) : 'Ancestral beliefs'} (${fmt(pop)})</span>`).join('');
+  } else if (state.mode === 'trade') {
+    const t = snapAt(state.t).trade;
+    el.innerHTML = `<span><i style="background:rgba(40,30,20,0.75)"></i>Land trade (${t.filter(x => !x.at(2)).length})</span>` +
+      `<span><i style="background:rgb(255,236,170)"></i>Sea trade (${t.filter(x => x.at(2)).length})</span>` +
+      '<span>Trade spreads skills, builds trust and adds food security.</span>';
   } else {
     el.innerHTML = '<span>Colours are societies; black dots are capitals. Click a society to follow it.</span>';
   }
@@ -361,12 +386,13 @@ function showSociety(id) {
       <dt>Land</dt><dd>${now.cells} cells · ${now.lifestyle}</dd>
       <dt>Happiness</dt><dd>${Math.round(now.happiness * 100)}%</dd>
       <dt>Faith</dt><dd>${faithName(now.faithId)}</dd>
+      <dt>Trade partners</dt><dd>${now.tradePartners}</dd>
       ${ruler ? `<dt>Ruler</dt><dd>${linkPer(ruler.id)}</dd>` : ''}
     </dl>`;
   }
 
   const skills = Object.entries(s.knowledge).filter(([, k]) => k.acquired <= state.t)
-    .map(([t]) => `<span class="chip">${esc(TECH[t].name)}</span>`).join('');
+    .map(([t, k]) => `<span class="chip" title="${esc(TECH[t].about)} (${k.source} ${k.acquired})">${esc(TECH[t].name)}</span>`).join('');
   const traits = Object.entries(s.traits).map(([k, v]) =>
     `<span>${k}</span><span class="bar"><i style="width:${Math.round(v * 100)}%"></i></span>`).join('');
   const people = sim.individuals.filter(p => p.societyId === id && p.role !== 'martyr' && (p.tally.won || p.tally.discoveries ||
@@ -378,7 +404,7 @@ function showSociety(id) {
     <h2><span class="swatch" style="background:${socColor(id)}"></span>${esc(s.name)}</h2>
     <p class="sub">Founded ${s.foundedYear}${parent ? ` by people from ${linkSoc(parent.id)}` : ' — the first people'}${ended ? `; ${ended}` : ''}</p>
     <h3>In year ${state.t}</h3>${status}
-    <h3>Skills (as of year ${state.t})</h3><div class="chips">${skills || '—'}</div>
+    <h3>Skills in year ${state.t} <span class="note">hover for what they do</span></h3><div class="chips">${skills || '—'}</div>
     <h3>Character today</h3><div class="bars">${traits}</div>
     ${children.length ? `<h3>Daughter societies</h3><div class="chips">${children.map(c => `<span class="chip">${linkSoc(c.id)} ${c.foundedYear}</span>`).join('')}</div>` : ''}
     <h3>Notable people</h3>${people.length ? `<ul>${people.slice(0, 30).map(p =>
@@ -509,7 +535,7 @@ $('#importance').addEventListener('change', e => { state.minImportance = +e.targ
 $('#only-selected').addEventListener('change', e => { state.onlySelected = e.target.checked; state.filtered = null; renderChronicle(); });
 $('#show-earlier').addEventListener('click', () => { state.limit += 500; renderChronicle(false); });
 $('#random-seed').addEventListener('click', () => { $('#seed').value = 1 + Math.floor(Math.random() * 99999); });
-$('#run-form').addEventListener('submit', e => { e.preventDefault(); run(+$('#seed').value || 1, +$('#years').value); });
+$('#run-form').addEventListener('submit', e => { e.preventDefault(); run(+$('#seed').value || 1, +$('#years').value, +$('#continents').value); });
 document.addEventListener('keydown', e => {
   if (!state.sim || e.target.matches('input, select')) return;
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
@@ -522,4 +548,5 @@ document.addEventListener('keydown', e => {
 const params = new URLSearchParams(location.hash.slice(1));
 if (params.get('seed')) $('#seed').value = params.get('seed');
 if (params.get('years')) $('#years').value = params.get('years');
-run(+$('#seed').value || 42, +$('#years').value || 1000);
+if (params.get('continents')) $('#continents').value = params.get('continents');
+run(+$('#seed').value || 42, +$('#years').value || 1000, +$('#continents').value || 2);

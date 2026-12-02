@@ -1,4 +1,6 @@
 /** The simulation state and the yearly loop that connects all systems */
+import { tradePhase } from './trade.js';
+import { reachable } from './travel.js';
 import { mulberry32 } from './config.js';
 import { BIOMES, createWorld, dist } from './world.js';
 import { TECH } from './tech.js';
@@ -54,9 +56,10 @@ export function step(sim, years) {
       // a discovery made without one has an even chance of being credited to a new inventor.
       let inventor = livingWith(sim, s, 'inventor');
       for (const tagId of Object.keys(TECH)) {
-        if (!canDiscover(s, world, tagId)) continue;
+        if (!canDiscover(s, world, tagId, sim)) continue;
         const pop = totalPopulation(s);
-        const chance = TECH[tagId].discovery * (0.5 + s.traits.curious) * Math.log10(Math.max(pop, 10)) * (inventor ? 2 : 1);
+        const chance = TECH[tagId].discovery * (0.5 + s.traits.curious) * Math.log10(Math.max(pop, 10)) *
+                       (inventor ? 2 : 1) * (s.knowledge.writing ? 1.25 : 1);
         if (rng() < chance) {
           s.knowledge[tagId] = { acquired: sim.year, source: 'invented', fromId: null, retention: 1, suppressed: false };
           if (!inventor && pop >= 150 && rng() < 0.5) inventor = createIndividual(sim, s, 'inventor');
@@ -72,7 +75,8 @@ export function step(sim, years) {
       const pop = totalPopulation(s);
       const lost = [];
       for (const [tagId, k] of Object.entries(s.knowledge)) {
-        k.retention = pop < TECH[tagId].minPop * 0.6 ? k.retention - 0.1 : Math.min(1, k.retention + 0.05);
+        const fade = s.knowledge.writing ? 0.05 : 0.1; // written records slow forgetting
+        k.retention = pop < TECH[tagId].minPop * 0.6 ? k.retention - fade : Math.min(1, k.retention + 0.05);
         if (k.retention <= 0) { delete s.knowledge[tagId]; lost.push(tagId); }
       }
       if (lost.length) {
@@ -110,10 +114,11 @@ export function step(sim, years) {
         const here = world.cells[s.capital];
         const reach = s.lifestyle === 'nomadic' ? 2 : 1;
         const recentlyLeft = s.memory.abandoned;
-        const options = world.cells.filter(c =>
-          BIOMES[c.biome].habitable && c.id !== here.id && c.effects.devastated === 0 &&
-          (c.ownerId === null || c.ownerId === s.id) &&
-          dist(c, here) <= reach && !(recentlyLeft[c.id] > sim.year - 50));
+        // Whole peoples migrate on foot: land paths only, from the current camp
+        const routes = reachable(world, { ...s, territory: [here.id] }, reach, { sea: false });
+        const options = [...routes.keys()].map(id => world.cells[id]).filter(c =>
+          c.effects.devastated === 0 && (c.ownerId === null || c.ownerId === s.id) &&
+          !(recentlyLeft[c.id] > sim.year - 50));
         const score = c => (s.lifestyle === 'nomadic' ? rangeCapacity(c, s, world) : cellCapacity(c, s));
         const best = options.sort((a, b) => score(b) - score(a))[0];
         if (best && score(best) > score(here) * 1.25) {
@@ -145,10 +150,20 @@ export function step(sim, years) {
       // --- Happiness and unrest (secession, dissolution, factions leaving)
       updateHappiness(s, leadershipMood(sim, s));
       s.traits.martial += (0.25 - s.traits.martial) * 0.003; // martial fervour fades without new victories
+      // A coastal people with boats turns to the sea; landlocked ones forget it
+      const seaward = (s.knowledge.boats || s.knowledge.sailing) && territoryCells(s, world).some(c => c.coastal);
+      s.traits.seafaring += ((seaward ? (s.knowledge.sailing ? 0.7 : 0.4) : 0) - s.traits.seafaring) * 0.01;
+
+      // --- Colonisation: seafaring societies under pressure send settlers overseas
+      if (!s.extinct && s.knowledge.sailing && s.stats.pressure > 0.9 &&
+          rng() < 0.02 * (0.3 + s.traits.seafaring) * (0.5 + s.traits.mercantile)) {
+        trySplit(sim, s, 'colonization');
+      }
       handleUnrest(sim, s);
       checkExtinction(sim, s);
     }
 
+    tradePhase(sim);
     individualsPhase(sim);
     conflictPhase(sim);
     for (const s of sim.societies) checkExtinction(sim, s);

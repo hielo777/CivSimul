@@ -13,6 +13,9 @@
     <form id="run-form" class="controls">
       <label>Seed <input id="seed" type="number" min="1" value="42"></label>
       <button type="button" id="random-seed" title="Random seed">🎲</button>
+      <label>Continents
+        <select id="continents"><option>1</option><option selected>2</option><option>3</option></select>
+      </label>
       <label>Years
         <select id="years">
           <option>500</option><option selected>1000</option><option>1500</option><option>2000</option>
@@ -29,6 +32,7 @@
         <div class="modes" role="radiogroup" aria-label="Map mode">
           <button data-mode="political" class="on">Political</button>
           <button data-mode="faith">Faiths</button>
+          <button data-mode="trade">Trade</button>
           <button data-mode="terrain">Terrain</button>
         </div>
         <div class="world-stats" id="world-stats"></div>

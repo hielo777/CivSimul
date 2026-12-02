@@ -25,7 +25,14 @@ export const NARRATE = {
   expansion:      (e, n) => `The ${n(e.actors[0])} claim new land` +
                             (e.data.until > e.year ? ` until year ${e.data.until}` : '') +
                             ` (+${e.data.gained}, now ${e.data.size} cells).`,
-  contact:        (e, n) => `The ${n(e.actors[0])} meet the ${n(e.actors[1])}; any shared ancestry is long forgotten.`,
+  contact:        (e, n) => `The ${n(e.actors[0])} meet the ${n(e.actors[1])}` +
+                            (e.data?.bySea ? ' across the sea' : '') + '; any shared ancestry is long forgotten.',
+  voyage:         (e, n, x) => `${e.data.leavers} settlers sail from the ${n(e.actors[0])} ` +
+                               (e.data.overseas ? `to ${e.data.landmassKind === 'continent' ? 'a distant continent' : 'an island'} ` : 'across the water ') +
+                               `and found the ${n(e.actors[1])} at (${e.data.to})` + (e.people.length ? `, led by ${x.p(e.people[0])}.` : '.'),
+  trade_route:    (e, n) => `Ships begin to trade between the ${n(e.actors[0])} and the ${n(e.actors[1])}.`,
+  learned:        (e, n) => `The ${n(e.actors[0])} learn ${listNames(e.data.tags.map(t => TECH[t].name))} from the ${n(e.actors[1])}` +
+                            (e.data.bySea ? ' by sea.' : '.'),
   war:            (e, n, x) => {
     const [a, d] = e.actors;
     const deaths = Object.values(e.data.losses).reduce((s, v) => s + v, 0);

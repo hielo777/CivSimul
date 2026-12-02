@@ -1,4 +1,5 @@
 /** Natural disasters */
+import { reachable } from './travel.js';
 import { byId, randInt } from './util.js';
 import { BIOMES, dist } from './world.js';
 import { setNomadRange } from './society.js';
@@ -79,8 +80,10 @@ export function loseCell(sim, s, cell, causeEventId) {
   if (s.capital !== cell.id) return;
   if (s.territory.length) { s.capital = s.territory[0]; return; }
   // Homeless: look for refuge nearby
+  // Where can they flee? (land within 4 steps of the lost home, or over water if they have boats)
+  const routes = reachable(world, { ...s, territory: [cell.id] }, 4);
   const refuge = world.cells
-    .filter(c => BIOMES[c.biome].habitable && c.ownerId === null && c.effects.devastated === 0 && dist(c, cell) <= 4)
+    .filter(c => c.ownerId === null && c.effects.devastated === 0 && routes.has(c.id))
     .sort((a, b) => homeScore(b, s, world) - homeScore(a, s, world))[0];
   if (refuge) {
     s.capital = refuge.id;

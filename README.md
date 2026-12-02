@@ -38,7 +38,9 @@ The same seed always gives the same history.
 | `src/util.js` | Small shared helpers |
 | `src/noise.js` | Seeded gradient noise for terrain |
 | `src/world.js` | World generation: elevation, rivers, climate, biomes, resources, hazards |
-| `src/tech.js` | Tech tags: prerequisites, environmental gates, effects on food |
+| `src/tech.js` | Tech tags: prerequisites, environmental gates, effects (see *Skills* below) |
+| `src/travel.js` | Where a society can reach: over land, and over sea with boats or ships |
+| `src/trade.js` | Trade between neighbours: food security, trust, spreading skills, access to resources |
 | `src/society.js` | Societies, names and languages, carrying capacity, land use, demography |
 | `src/chronicle.js` | The history log; events with linked causes |
 | `src/narrate.js` | Turns events into sentences |
@@ -69,12 +71,38 @@ The planet is built in layers, each derived from the ones before:
 5. **Biome** is chosen from elevation, temperature and moisture.
 6. **Details:** soil, fresh water, game, wood, ore deposits (tin is rare, so bronze is a prize), and hazards. Earthquakes and volcanoes follow fault lines, droughts hit dry land, floods hit rivers and storms hit coasts.
 
-Settings such as land share, continent size and dry-belt strength are in `WORLD_DEFAULTS`. Override them with `createSim(seed, { width, height, world: { landFraction: 0.3 } })`. The default map is 48 × 30 cells, and the first band starts in a temperate river valley.
+7. **Landmasses:** each continent and island is numbered (`cell.landmass`), so the simulation knows when settlers have crossed to a new one.
+
+By default the planet has up to **two continents** separated by straits or open ocean (`continents: 1` gives one main landmass). Settings such as land share, continent size, number of continents and dry-belt strength are in `WORLD_DEFAULTS`. Override them with `createSim(seed, { width, height, world: { landFraction: 0.3 } })`. The default map is 48 × 30 cells, and the first band starts in a temperate river valley.
+
+## Skills (`src/tech.js`)
+
+Every skill has an effect. Skills that depend on a resource (copper, bronze, iron) can use a trade partner's land, so tin can be bought from a neighbour.
+
+| Skill | Needs | Effect |
+|---|---|---|
+| Foraging | — | Hunting and gathering: food from wild plants and game. |
+| Fishing | Foraging | Food from coasts and rivers. |
+| Boats | Fishing | More fish (×1.5), and short hops across water: 2 ocean cells. |
+| Sailing | Boats | Open-sea voyages (7 ocean cells): colonies overseas and trade by sea. |
+| Pottery | Foraging | Storage: famines kill 35 % fewer, and goods to trade (needed for the trade food bonus). |
+| Agriculture | Foraging | Farming on fertile, watered land; lets nomads settle. |
+| Animal husbandry | Foraging | Herds on pasture land; mounts add 10 % military strength. |
+| Irrigation | Agriculture, Pottery | River farmland yields ×1.8. |
+| Copper working | Pottery | Metal tools (farm yields ×1.1) and weapons (+20 % strength). Copper can come through trade. |
+| Bronze working | Copper working | Bronze weapons (+40 % strength). Needs copper and rare tin, in own or trade partners' land. |
+| Iron working | Bronze working | Iron ploughs (farm yields ×1.15) and weapons (+30 % strength on top of bronze). Needs iron. |
+| Writing | Pottery, Agriculture | Records and administration: large states hold together better, skills are forgotten half as fast, discoveries come 25 % faster. |
+
+Skills spread in three ways: discovery (more likely with a living inventor, curiosity, writing and a large population), inheritance when a society splits, and learning from trade partners or from conquered and absorbed peoples.
+
+**Travel.** People walk over land, so a strait stops them. Boats cross up to 2 ocean cells, which is enough for narrow straits; sailing crosses up to 7, which reaches islands and other continents. Seafaring societies under pressure send colonists overseas.
 
 ## The yearly loop (`src/sim.js`)
 
 1. Land recovers; disasters roll.
 2. For each society: capacity and pressure, births and deaths, famine, discovery, loss of skills, settling, migration, expansion or splitting, happiness and unrest.
-3. Notable individuals: ageing and death, succession, new prophets, trendsetters and rebels, spread of faiths.
-4. Contact and war between neighbours.
-5. Relations fade: kinship over generations, grudges over decades.
+3. Trade between neighbours, by land and by sea.
+4. Notable individuals: ageing and death, succession, new prophets, trendsetters and rebels, spread of faiths.
+5. Contact and war between neighbours.
+6. Relations fade: kinship over generations, grudges over decades.

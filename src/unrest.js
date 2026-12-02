@@ -10,7 +10,9 @@ import { enthrone, livingWith } from './individuals.js';
 export function updateHappiness(s, mood = 0) {
   const hunger = Math.max(0, s.stats.pressure - 1) * 1.5;
   // Large states are harder to hold together: a slow pull, not a cliff
-  const overextension = s.lifestyle === 'settled' ? Math.min(0.25, Math.max(0, s.territory.length - 10) * 0.008) : 0;
+  // Writing (records, administration) lets a state hold twice as much land before it strains
+  const admin = s.knowledge.writing ? 0.5 : 1;
+  const overextension = s.lifestyle === 'settled' ? Math.min(0.25, Math.max(0, s.territory.length - 10) * 0.008 * admin) : 0;
   const crowding = Math.max(0, Math.log10(Math.max(totalPopulation(s), 1)) - 3) * 0.08;
   const target = clamp01(0.8 - hunger - s.stats.shock - overextension - crowding + (s.traits.egalitarian - 0.5) * 0.1 + mood);
   s.happiness += (target - s.happiness) * 0.15;

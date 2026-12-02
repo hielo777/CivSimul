@@ -10,6 +10,7 @@ export function militaryStrength(s) {
   let tech = 1;
   if (s.knowledge.copperWorking) tech *= 1.2;
   if (s.knowledge.bronzeWorking) tech *= 1.4;
+  if (s.knowledge.ironWorking) tech *= 1.3;
   if (s.knowledge.animalHusbandry) tech *= 1.1;
   // morale matters; a living general (stats.commander) adds 30 %
   return fighters * (0.6 + s.traits.martial) * tech * (0.5 + s.happiness) * (s.stats.commander || 1);

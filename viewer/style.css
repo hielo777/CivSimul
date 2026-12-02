@@ -133,3 +133,5 @@ a.chip:hover { border-color: var(--accent); }
 .bars .bar { height: 6px; background: var(--paper-2); border-radius: 3px; overflow: hidden; }
 .bars .bar i { display: block; height: 100%; background: var(--accent-2); }
 .back { margin-bottom: 8px; }
+.details h3 .note { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--ink-3); margin-left: 6px; }
+span.chip[title] { cursor: help; }

@@ -32,6 +32,7 @@ export const WORLD_DEFAULTS = {
   riverFlow: 4.5,       // water needed for a river (in cells' worth of rain)
   polarCold: 1.0,       // how cold the top and bottom rows are
   dryBelt: 0.22,         // strength of the subtropical desert belts (0 = none)
+  continents: 2,         // up to this many continents, divided by straits or ocean (1 = one main landmass)
 };
 
 /**
@@ -53,6 +54,7 @@ export const WORLD_DEFAULTS = {
  * @property {{drought:number, flood:number, earthquake:number, volcano:number, storm:number}} hazards  annual probability
  * @property {{drought:number, devastated:number}} effects  temporary damage, in years remaining
  * @property {number|null} ownerId  society that holds this cell (null = free)
+ * @property {number|null} landmass  id of the continent or island (null for ocean); see world.landmasses
  */
 
 const clamp01 = v => Math.max(0, Math.min(1, v));
@@ -99,13 +101,36 @@ export function createWorld(width, height, rng, options = {}) {
   const ox = rng() * 100, oy = rng() * 100; // random offset into the noise plane
   const sc = o.continentScale;
 
-  // ---- 1. Elevation: noise, sinking toward the edges so the world is ringed by ocean
+  // ---- 1. Elevation: noise, sinking toward the edges so the world is ringed by ocean.
+  // With several continents, land also rises around a few well-separated centres and sinks
+  // between them, so oceans open up in between.
+  const centres = [];
+  if (o.continents > 1) {
+    for (let tries = 0; centres.length < o.continents && tries < 500; tries++) {
+      const c = { x: 0.18 + rng() * 0.64, y: 0.3 + rng() * 0.4 }; // away from the poles
+      const spacing = 0.95 / Math.sqrt(o.continents);
+      if (centres.every(d => Math.hypot((c.x - d.x) * (width / height), c.y - d.y) > spacing)) centres.push(c);
+    }
+  }
+  const radius = 0.5 / Math.sqrt(Math.max(1, o.continents)); // in map-height units
+  const strait = new Set(); // cells where two continents meet; turned into shallow sea below
   const cells = [];
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const nx = x / width - 0.5, ny = y / height - 0.5;
       const edge = Math.max(Math.abs(nx), Math.abs(ny)) * 2; // 0 centre → 1 edge
-      const e = (fbm(nElev, ox + x / sc, oy + y / sc, 5) + 1) / 2 - o.edgeFalloff * Math.pow(edge, 3);
+      const noise = (fbm(nElev, ox + x / sc, oy + y / sc, 5) + 1) / 2;
+      let e = noise - o.edgeFalloff * Math.pow(edge, 3);
+      if (centres.length) {
+        // Nearness to a continent centre makes a broad plateau (likely land, not highest in the middle);
+        // the noise still shapes coasts, mountains and interior seas
+        const ds = centres.map(c => Math.hypot((x / width - c.x) * width / height, y / height - c.y)).sort((a, b) => a - b);
+        const t = Math.max(0, Math.min(1, 1.3 - ds[0] / radius));
+        const plateau = t * t * (3 - 2 * t); // smoothstep
+        e = 0.75 * noise + 0.55 * plateau - 0.3 * o.edgeFalloff * Math.pow(edge, 3);
+        // A sea strait where two continents meet (cells about equally close to two centres)
+        if ((ds[1] - ds[0]) * height < 1.6) strait.add(y * width + x);
+      }
       cells.push({ id: y * width + x, x, y, elevation: e });
     }
   }
@@ -113,6 +138,7 @@ export function createWorld(width, height, rng, options = {}) {
   const lo = Math.min(...cells.map(c => c.elevation)), hi = Math.max(...cells.map(c => c.elevation));
   for (const c of cells) c.elevation = (c.elevation - lo) / (hi - lo);
   const seaLevel = quantile(cells.map(c => c.elevation), 1 - o.landFraction);
+  for (const id of strait) cells[id].elevation = Math.min(cells[id].elevation, seaLevel * 0.97);
   const isLand = c => c.elevation > seaLevel;
   const land = cells.filter(isLand);
   const mountainLevel = quantile(land.map(c => c.elevation), 1 - o.mountainShare);
@@ -216,6 +242,24 @@ export function createWorld(width, height, rng, options = {}) {
     c.effects = { drought: 0, devastated: 0 }; // years remaining
     c.ownerId = null;
   }
+
+  // ---- 7. Landmasses: number each continent and island, largest first
+  const groups = [];
+  for (const c of cells) c.landmass = null;
+  for (const c of cells) {
+    if (!isLand(c) || c.landmass !== null) continue;
+    const members = [c];
+    c.landmass = -1;
+    for (let i = 0; i < members.length; i++) {
+      for (const n of neighbors(world, members[i])) if (isLand(n) && n.landmass === null) { n.landmass = -1; members.push(n); }
+    }
+    groups.push(members);
+  }
+  groups.sort((a, b) => b.length - a.length);
+  world.landmasses = groups.map((g, i) => {
+    g.forEach(c => (c.landmass = i));
+    return { id: i, size: g.length, kind: g.length >= 120 ? 'continent' : g.length >= 12 ? 'island' : 'islet' };
+  });
   return world;
 }
 
