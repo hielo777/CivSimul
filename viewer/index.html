@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Civ Simul</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%227%22 fill=%22%23284a7a%22/%3E%3Cpath d=%22M4 6q3-3 6 0t2 4-5 2-3-6z%22 fill=%22%239ebe62%22/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Civ Simul</h1>
+    <form id="run-form" class="controls">
+      <label>Seed <input id="seed" type="number" min="1" value="42"></label>
+      <button type="button" id="random-seed" title="Random seed">🎲</button>
+      <label>Years
+        <select id="years">
+          <option>500</option><option selected>1000</option><option>1500</option><option>2000</option>
+        </select>
+      </label>
+      <button type="submit" id="run" class="primary">Simulate</button>
+    </form>
+    <div id="progress" class="progress" hidden><div class="bar"></div><span>Simulating…</span></div>
+  </header>
+
+  <main>
+    <section class="map-pane">
+      <div class="map-tools">
+        <div class="modes" role="radiogroup" aria-label="Map mode">
+          <button data-mode="political" class="on">Political</button>
+          <button data-mode="faith">Faiths</button>
+          <button data-mode="terrain">Terrain</button>
+        </div>
+        <div class="world-stats" id="world-stats"></div>
+      </div>
+      <div class="map-frame">
+        <canvas id="map"></canvas>
+        <div id="tooltip" class="tooltip" hidden></div>
+      </div>
+      <div class="timeline">
+        <button id="play" title="Play (space)">▶</button>
+        <input id="year" type="range" min="0" max="1000" step="5" value="1000">
+        <span id="year-label" class="year-label">Year 1000</span>
+      </div>
+      <div class="legend" id="legend"></div>
+      <div class="ranking">
+        <h3>Largest societies</h3>
+        <ol id="ranking"></ol>
+      </div>
+    </section>
+
+    <aside class="side">
+      <nav class="tabs">
+        <button data-tab="chronicle" class="on">Chronicle</button>
+        <button data-tab="details">Details</button>
+      </nav>
+
+      <section id="tab-chronicle" class="tab">
+        <div class="filters">
+          <label>Show
+            <select id="importance">
+              <option value="3" selected>Major events</option>
+              <option value="2">Major + notable</option>
+              <option value="1">Everything</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="only-selected"> Only <span id="selected-name">selected society</span></label>
+        </div>
+        <button id="show-earlier" class="link" hidden>Show earlier events</button>
+        <ol id="chronicle" class="chronicle"></ol>
+      </section>
+
+      <section id="tab-details" class="tab" hidden>
+        <div id="details" class="details">
+          <p class="hint">Click a society on the map, or any name or event in the chronicle.</p>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

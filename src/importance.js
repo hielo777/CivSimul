@@ -1,0 +1,44 @@
+/**
+ * How much an event matters to the story, so a reader can follow the big picture:
+ *   3 = major (empires fall, faiths are born, firsts in the world)
+ *   2 = notable (wars, splits, crises)
+ *   1 = minor (small disasters, routine deaths, border growth)
+ */
+
+const BASE = {
+  founding: 3, settlement: 3, conquest: 3, faith_founded: 3, secession: 3, dissolution: 3,
+  extinction: 3, usurpation: 3,
+  split: 2, war: 2, discovery: 2, contact: 2, conversion: 2, dynasty_founded: 2,
+  succession_crisis: 2, martyrdom: 2, refuge: 2, famine: 2,
+  migration: 1, expansion: 1, knowledge_lost: 1, disaster: 1, ruler_death: 1,
+  prophet_death: 1, cultural_shift: 1,
+};
+
+const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
+
+/** Importance of one event (1–3). `firstInWorld` marks the first time anyone discovered a skill. */
+export function importance(e, firstInWorld = false) {
+  let v = BASE[e.type] ?? 1;
+  switch (e.type) {
+    case 'discovery':  if (firstInWorld) v = 3; break;
+    case 'famine':     if (e.data.deaths < 150) v = 1; break;
+    case 'disaster':   if (e.data.devastated || sum(e.data.deaths) > 150) v = 2; break;
+    case 'split':      if (e.data.leavers < 100) v = 1; break;
+    case 'secession':  if (e.data.people < 500) v = 2; break;
+    case 'expansion':  if (e.data.gained >= 10) v = 2; break;
+    case 'war':        if (sum(e.data.losses) < 60) v = 1; break;
+    case 'ruler_death': if (e.data.reign >= 40 || e.data.cause === 'battle') v = 2; break;
+    case 'prophet_death': if (e.data.followers >= 3) v = 2; break;
+  }
+  return v;
+}
+
+/** Sets e.importance on every event in the chronicle (and e.data.firstInWorld on first discoveries). */
+export function annotateImportance(chronicle) {
+  const discovered = new Set();
+  for (const e of chronicle.events) {
+    const first = e.type === 'discovery' && !discovered.has(e.data.tag);
+    if (first) { discovered.add(e.data.tag); e.data.firstInWorld = true; }
+    e.importance = importance(e, first);
+  }
+}

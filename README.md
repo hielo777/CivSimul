@@ -6,6 +6,23 @@ Simulates the history of a fictional planet: a single nomad band grows into many
 
 Needs Node.js 18 or later; there are no dependencies.
 
+**In the browser:**
+
+```
+npm run view      # then open http://localhost:8080/viewer/
+```
+
+The simulation runs in the page. Choose a seed and a length, then explore:
+- **Map modes:** political, faiths and terrain. Hover a cell for details; click a society to follow it.
+- **Timeline:** scrub through history, or press ▶ or the space bar to play it. The arrow keys step 5 years.
+- **Chronicle:** shows major events by default (marked ◆), or notable ones, or everything. Tick "Only …" to follow the selected society.
+- **Details:** pages for societies, people and events. An event's page shows why it happened (its chain of causes) and what it led to.
+- The address bar keeps the seed (`#seed=42&years=1000`), so a link reopens the same world.
+
+`npm run build` writes `dist/civ-simul.html`, a single self-contained file that opens straight from disk and can be shared.
+
+**In the terminal:**
+
 ```
 node demo.js [seed] [years] [--tree]
 node demo.js 42 1000 --tree
@@ -31,9 +48,13 @@ The same seed always gives the same history.
 | `src/unrest.js` | Happiness, secession, dissolution |
 | `src/conflict.js` | Contact, war, conquest |
 | `src/individuals.js` | Notable people, dynasties, faiths |
+| `src/importance.js` | Scores events as major / notable / minor |
 | `src/sim.js` | Simulation state and the yearly loop |
 | `index.js` | Re-exports everything, for a UI or experiments |
 | `demo.js` | Command-line demo |
+| `viewer/` | Browser viewer (`index.html`, `app.js`, `style.css`) |
+| `serve.js` | Tiny local server for the viewer (`npm run view`) |
+| `build.js` | Bundles everything into `dist/civ-simul.html` (`npm run build`) |
 
 The modules are standard ES modules, so the same code can run in a browser later.
 

@@ -1,0 +1,525 @@
+/**
+ * Civ Simul viewer: runs the simulation in the browser, keeps a snapshot of the world every
+ * 5 years, and lets you scrub through history on a map with a chronicle beside it.
+ */
+import {
+  createSim, step, NARRATE, BIOMES, TECH, totalPopulation, fullName, personById,
+  annotateImportance,
+} from '../index.js';
+
+/* ---------- constants ---------- */
+
+const BIOME_COLORS = {
+  ocean: [40, 74, 122], grassland: [158, 190, 98], forest: [62, 112, 64], steppe: [204, 190, 128],
+  desert: [228, 206, 150], wetland: [96, 150, 132], mountain: [136, 126, 118], tundra: [218, 226, 230],
+};
+const BIOME_LABELS = { grassland: 'Grassland', forest: 'Forest', steppe: 'Steppe', desert: 'Desert',
+  wetland: 'Wetland', mountain: 'Mountain', tundra: 'Tundra', ocean: 'Ocean' };
+const ROLE_LABELS = { ruler: 'Ruler', chief: 'Chief', prophet: 'Prophet', inventor: 'Inventor', general: 'General',
+  martyr: 'Martyr', trendsetter: 'Trendsetter', rebel: 'Rebel' };
+const FATES = { conquered: 'conquered', dissolved: 'dissolved', disaster: 'destroyed by disaster', died_out: 'died out' };
+const SNAP_EVERY = 5;
+const CELL = 18; // canvas pixels per cell (before device-pixel scaling)
+
+/* ---------- state ---------- */
+
+const state = {
+  sim: null, snaps: [], years: 1000, t: 1000,
+  mode: 'political', selected: null, focusEvent: null,
+  minImportance: 3, onlySelected: false, limit: 250,
+  playing: false, playTimer: null, filtered: null,
+};
+
+const $ = sel => document.querySelector(sel);
+const canvas = $('#map');
+const ctx = canvas.getContext('2d');
+let terrain = null; // offscreen canvas with biomes and rivers
+
+/* ---------- small helpers ---------- */
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = n => Math.round(n).toLocaleString('en-US');
+const hueOf = id => (id * 137.508) % 360;
+// Hue by golden angle, plus three lightness/saturation steps so neighbours rarely look alike
+const socColor = (id, a = 1) => `hsla(${hueOf(id)}, ${[62, 78, 48][id % 3]}%, ${[48, 38, 58][(id >> 1) % 3]}%, ${a})`;
+const faithColor = (id, a = 1) => `hsla(${(id * 97 + 20) % 360}, 70%, 42%, ${a})`;
+const society = id => state.sim.societies.find(s => s.id === id);
+const faith = id => state.sim.faiths[id - 1];
+const snapAt = t => state.snaps[Math.min(state.snaps.length - 1, Math.max(0, Math.round(t / SNAP_EVERY)))];
+const sumValues = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
+
+/** Narration with clickable names */
+const linkSoc = id => {
+  const s = society(id);
+  return s ? `<a class="soc" data-soc="${id}" style="--c:${socColor(id)}">${esc(s.name)}</a>` : '?';
+};
+const linkPer = id => {
+  const p = personById(state.sim, id);
+  return p ? `<a class="per" data-per="${id}">${esc(fullName(p))}</a>` : '?';
+};
+const faithName = id => (id ? `<span class="faith">${esc(faith(id).name)}</span>` : 'ancestral beliefs');
+const narrate = e => (NARRATE[e.type] ? NARRATE[e.type](e, linkSoc, { p: linkPer, f: faithName }) : e.type);
+const linkEv = (e, text) => `<a class="ev" data-ev="${e.id}">${text}</a>`;
+const causeText = c => esc(c.key.replace(/_/g, ' '));
+
+/* ---------- running the simulation ---------- */
+
+function snapshot(sim) {
+  const owners = new Int16Array(sim.world.cells.length);
+  sim.world.cells.forEach((c, i) => (owners[i] = c.ownerId ?? -1));
+  const soc = new Map();
+  for (const s of sim.societies) {
+    if (s.extinct) continue;
+    soc.set(s.id, { pop: Math.round(totalPopulation(s)), cells: s.territory.length, capital: s.capital,
+      faithId: s.faithId, rulerId: s.rulerId, happiness: s.happiness, lifestyle: s.lifestyle });
+  }
+  return { year: sim.year, owners, soc };
+}
+
+async function run(seed, years) {
+  stopPlaying();
+  $('#run').disabled = true;
+  const progress = $('#progress');
+  progress.hidden = false;
+  const sim = createSim(seed);
+  const snaps = [snapshot(sim)];
+  for (let y = 0; y < years; y += SNAP_EVERY) {
+    step(sim, SNAP_EVERY);
+    snaps.push(snapshot(sim));
+    if (snaps.length % 10 === 0) {
+      progress.style.setProperty('--p', `${Math.round((100 * y) / years)}%`);
+      progress.querySelector('.bar').style.setProperty('--p', `${Math.round((100 * y) / years)}%`);
+      await new Promise(r => setTimeout(r, 0)); // let the page repaint
+    }
+  }
+  annotateImportance(sim.chronicle);
+  Object.assign(state, { sim, snaps, years, t: years, selected: null, focusEvent: null, filtered: null, limit: 250 });
+  const slider = $('#year');
+  slider.max = years;
+  slider.value = years;
+  setupCanvas();
+  progress.hidden = true;
+  $('#run').disabled = false;
+  location.hash = `seed=${seed}&years=${years}`;
+  showDetailsHint();
+  renderAll();
+}
+
+/* ---------- map ---------- */
+
+function setupCanvas() {
+  const { width: W, height: H, cells, seaLevel } = state.sim.world;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = W * CELL * dpr;
+  canvas.height = H * CELL * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  terrain = document.createElement('canvas');
+  terrain.width = canvas.width;
+  terrain.height = canvas.height;
+  const t = terrain.getContext('2d');
+  t.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (const c of cells) {
+    const base = BIOME_COLORS[c.biome];
+    const k = c.biome === 'ocean' ? 0.6 + 0.6 * (c.elevation / seaLevel)
+                                  : 0.85 + 0.3 * ((c.elevation - seaLevel) / (1 - seaLevel));
+    t.fillStyle = `rgb(${base.map(v => Math.min(255, Math.round(v * k))).join(',')})`;
+    t.fillRect(c.x * CELL, c.y * CELL, CELL, CELL);
+  }
+  t.lineCap = 'round';
+  for (const c of cells) {
+    if (!c.river || c.downstream === null) continue;
+    const d = cells[c.downstream];
+    t.strokeStyle = 'rgba(70, 130, 220, 0.95)';
+    t.lineWidth = Math.min(5, 1.5 + c.flow / 14);
+    t.beginPath();
+    t.moveTo(c.x * CELL + CELL / 2, c.y * CELL + CELL / 2);
+    t.lineTo(d.x * CELL + CELL / 2, d.y * CELL + CELL / 2);
+    t.stroke();
+  }
+}
+
+function drawMap() {
+  const { width: W, height: H, cells } = state.sim.world;
+  const snap = snapAt(state.t);
+  const { owners, soc } = snap;
+  ctx.clearRect(0, 0, W * CELL, H * CELL);
+  ctx.drawImage(terrain, 0, 0, W * CELL, H * CELL);
+
+  // Fill: who owns each cell, or what they believe
+  if (state.mode !== 'terrain') {
+    for (const c of cells) {
+      const o = owners[c.id];
+      if (o < 0) continue;
+      if (state.mode === 'political') ctx.fillStyle = socColor(o, 0.58);
+      else {
+        const f = soc.get(o)?.faithId;
+        ctx.fillStyle = f ? faithColor(f, 0.6) : 'rgba(110, 100, 90, 0.35)';
+      }
+      ctx.fillRect(c.x * CELL, c.y * CELL, CELL, CELL);
+    }
+  }
+
+  // Borders between societies
+  const edge = (x1, y1, x2, y2) => { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); };
+  ctx.beginPath();
+  ctx.strokeStyle = state.mode === 'terrain' ? 'rgba(30, 25, 20, 0.45)' : 'rgba(30, 25, 20, 0.8)';
+  ctx.lineWidth = 1.2;
+  for (const c of cells) {
+    const o = owners[c.id];
+    if (c.x + 1 < W && owners[c.id + 1] !== o && (o >= 0 || owners[c.id + 1] >= 0))
+      edge((c.x + 1) * CELL, c.y * CELL, (c.x + 1) * CELL, (c.y + 1) * CELL);
+    if (c.y + 1 < H && owners[c.id + W] !== o && (o >= 0 || owners[c.id + W] >= 0))
+      edge(c.x * CELL, (c.y + 1) * CELL, (c.x + 1) * CELL, (c.y + 1) * CELL);
+  }
+  ctx.stroke();
+
+  // Selected society: bright outline
+  if (state.selected !== null && soc.has(state.selected)) {
+    ctx.beginPath();
+    ctx.strokeStyle = '#fff6d8';
+    ctx.lineWidth = 3;
+    const sel = state.selected;
+    for (const c of cells) {
+      if (owners[c.id] !== sel) continue;
+      if (c.x + 1 >= W || owners[c.id + 1] !== sel) edge((c.x + 1) * CELL, c.y * CELL, (c.x + 1) * CELL, (c.y + 1) * CELL);
+      if (c.x === 0 || owners[c.id - 1] !== sel) edge(c.x * CELL, c.y * CELL, c.x * CELL, (c.y + 1) * CELL);
+      if (c.y + 1 >= H || owners[c.id + W] !== sel) edge(c.x * CELL, (c.y + 1) * CELL, (c.x + 1) * CELL, (c.y + 1) * CELL);
+      if (c.y === 0 || owners[c.id - W] !== sel) edge(c.x * CELL, c.y * CELL, (c.x + 1) * CELL, c.y * CELL);
+    }
+    ctx.stroke();
+  }
+
+  // Focused event: rings around a few places, or shading when it covers a whole region
+  const focus = state.focusEvent?.cells || [];
+  if (focus.length > 3) {
+    ctx.fillStyle = 'rgba(255, 223, 107, 0.55)';
+    for (const id of focus) ctx.fillRect(cells[id].x * CELL, cells[id].y * CELL, CELL, CELL);
+  } else {
+    ctx.strokeStyle = '#ffdf6b';
+    ctx.lineWidth = 2.5;
+    for (const id of focus) {
+      const c = cells[id];
+      ctx.beginPath();
+      ctx.arc(c.x * CELL + CELL / 2, c.y * CELL + CELL / 2, CELL * 0.9, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  // Capitals and names of the largest societies
+  const top = [...soc.entries()].sort((a, b) => b[1].pop - a[1].pop).slice(0, 10);
+  ctx.font = `600 ${Math.round(CELL * 0.72)}px "Iowan Old Style", Palatino, Georgia, serif`;
+  ctx.textBaseline = 'middle';
+  const placed = []; // label boxes already drawn, largest societies first
+  const overlaps = r => placed.some(p => r.x < p.x + p.w && p.x < r.x + r.w && r.y < p.y + p.h && p.y < r.y + r.h);
+  for (const [id, s] of top) {
+    const c = cells[s.capital];
+    const x = c.x * CELL + CELL / 2, y = c.y * CELL + CELL / 2;
+    ctx.fillStyle = '#1d1915';
+    ctx.beginPath();
+    ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    const name = society(id).name;
+    const w = ctx.measureText(name).width, h = CELL * 0.8;
+    // Right of the dot, else left of it, else leave this label out
+    const spot = [x + 6, x - 6 - w].map(tx => ({ x: tx, y: y - h / 2, w, h }))
+      .find(r => r.x >= 0 && r.x + w <= W * CELL && !overlaps(r));
+    if (!spot) continue;
+    placed.push(spot);
+    const tx = spot.x;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(20, 16, 12, 0.85)';
+    ctx.strokeText(name, tx, y - 1);
+    ctx.fillStyle = '#fffaf0';
+    ctx.fillText(name, tx, y - 1);
+  }
+}
+
+function cellAt(evt) {
+  const r = canvas.getBoundingClientRect();
+  const { width: W, height: H } = state.sim.world;
+  const x = Math.floor(((evt.clientX - r.left) / r.width) * W);
+  const y = Math.floor(((evt.clientY - r.top) / r.height) * H);
+  return x >= 0 && y >= 0 && x < W && y < H ? state.sim.world.cells[y * W + x] : null;
+}
+
+function showTooltip(evt) {
+  const tip = $('#tooltip');
+  const c = state.sim && cellAt(evt);
+  if (!c) { tip.hidden = true; return; }
+  const snap = snapAt(state.t);
+  const o = snap.owners[c.id];
+  const lines = [`<b>${BIOME_LABELS[c.biome]}</b>${c.river ? ' · river' : ''}${c.coastal ? ' · coast' : ''}`];
+  if (c.biome !== 'ocean') {
+    lines.push(`Soil ${c.soil.base.toFixed(2)} · water ${c.freshWater.toFixed(2)} · ${c.temperature > 0.66 ? 'warm' : c.temperature > 0.33 ? 'temperate' : 'cold'}`);
+    const ores = ['copper', 'tin', 'iron'].filter(k => c.resources[k] > 0.2);
+    if (ores.length) lines.push(`Ores: ${ores.join(', ')}`);
+  }
+  if (o >= 0) {
+    const s = snap.soc.get(o);
+    lines.push(`<b>${esc(society(o).name)}</b> · ${fmt(s.pop)} people · ${s.lifestyle}`);
+  }
+  tip.innerHTML = lines.join('<br>');
+  tip.hidden = false;
+  const frame = canvas.parentElement.getBoundingClientRect();
+  let left = evt.clientX - frame.left + 14, top = evt.clientY - frame.top + 14;
+  if (left + tip.offsetWidth > frame.width) left -= tip.offsetWidth + 28;
+  if (top + tip.offsetHeight > frame.height) top -= tip.offsetHeight + 28;
+  tip.style.left = `${left}px`;
+  tip.style.top = `${top}px`;
+}
+
+/* ---------- side panels ---------- */
+
+function renderLegend() {
+  const el = $('#legend');
+  if (state.mode === 'terrain') {
+    el.innerHTML = Object.entries(BIOME_LABELS).map(([k, v]) =>
+      `<span><i style="background:rgb(${BIOME_COLORS[k].join(',')})"></i>${v}</span>`).join('') +
+      '<span><i style="background:rgb(70,130,220)"></i>River</span>';
+  } else if (state.mode === 'faith') {
+    const counts = new Map();
+    for (const s of snapAt(state.t).soc.values()) counts.set(s.faithId || 0, (counts.get(s.faithId || 0) || 0) + s.pop);
+    el.innerHTML = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([f, pop]) =>
+      `<span><i style="background:${f ? faithColor(f) : 'rgba(110,100,90,0.5)'}"></i>${f ? esc(faith(f).name) : 'Ancestral beliefs'} (${fmt(pop)})</span>`).join('');
+  } else {
+    el.innerHTML = '<span>Colours are societies; black dots are capitals. Click a society to follow it.</span>';
+  }
+}
+
+function renderRanking() {
+  const snap = snapAt(state.t);
+  const top = [...snap.soc.entries()].sort((a, b) => b[1].pop - a[1].pop).slice(0, 12);
+  $('#ranking').innerHTML = top.map(([id, s]) =>
+    `<li data-soc="${id}" class="${id === state.selected ? 'sel' : ''}"><span class="swatch" style="background:${socColor(id)}"></span>` +
+    `<span class="name">${esc(society(id).name)}</span><span class="num">${fmt(s.pop)} · ${s.cells} cells</span></li>`).join('');
+  const total = [...snap.soc.values()].reduce((a, s) => a + s.pop, 0);
+  $('#world-stats').textContent = `${snap.soc.size} societies · ${fmt(total)} people`;
+}
+
+function filteredEvents() {
+  if (!state.filtered) {
+    const sel = state.selected;
+    state.filtered = state.sim.chronicle.events.filter(e =>
+      e.importance >= state.minImportance && (!state.onlySelected || sel === null || e.actors.includes(sel)));
+  }
+  return state.filtered;
+}
+
+function renderChronicle(scroll = true) {
+  const list = filteredEvents();
+  // Events up to the current year (the list is in time order)
+  let end = list.length;
+  while (end > 0 && list[end - 1].year > state.t) end--;
+  const start = Math.max(0, end - state.limit);
+  $('#show-earlier').hidden = start === 0;
+  $('#chronicle').innerHTML = list.slice(start, end).map(e => {
+    const because = e.causes.length ? `<span class="because">because of ${e.causes.map(causeText).join(', ')}</span>` : '';
+    return `<li class="imp${e.importance}${state.focusEvent === e ? ' on' : ''}" data-ev="${e.id}">` +
+      `<span class="yr">${e.year}</span><span class="txt">${narrate(e)}${because}</span></li>`;
+  }).join('') || '<li><span></span><span class="txt">Nothing yet.</span></li>';
+  if (scroll) {
+    const tab = $('#tab-chronicle');
+    tab.scrollTop = tab.scrollHeight;
+  }
+}
+
+function showTab(name) {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  $('#tab-chronicle').hidden = name !== 'chronicle';
+  $('#tab-details').hidden = name !== 'details';
+}
+
+function showDetailsHint() {
+  $('#details').innerHTML = '<p class="hint">Click a society on the map, or any name or event in the chronicle.</p>';
+}
+
+function eventList(events, max = 25) {
+  if (!events.length) return '<p class="hint">None.</p>';
+  return `<ul class="events">${events.slice(0, max).map(e =>
+    `<li data-ev="${e.id}"><span class="yr">${e.year}</span>${narrate(e)}</li>`).join('')}</ul>`;
+}
+
+function showSociety(id) {
+  const s = society(id);
+  if (!s) return;
+  const sim = state.sim;
+  const snap = snapAt(state.t);
+  const now = snap.soc.get(id);
+  const parent = s.parentId ? society(s.parentId) : null;
+  const children = sim.societies.filter(x => x.parentId === id);
+  const ended = s.extinct ? `${FATES[s.fate] || 'ended'} in ${s.endedYear}` +
+    (s.successorIds.length ? ` — people joined ${s.successorIds.map(linkSoc).join(', ')}` : '') : null;
+
+  let status;
+  if (state.t < s.foundedYear) status = `<p class="sub">Not yet founded in year ${state.t} (founded ${s.foundedYear}).</p>`;
+  else if (!now) status = `<p class="sub">No longer exists in year ${state.t}.</p>`;
+  else {
+    const ruler = now.rulerId ? personById(sim, now.rulerId) : null;
+    status = `<dl>
+      <dt>Population</dt><dd>${fmt(now.pop)}</dd>
+      <dt>Land</dt><dd>${now.cells} cells · ${now.lifestyle}</dd>
+      <dt>Happiness</dt><dd>${Math.round(now.happiness * 100)}%</dd>
+      <dt>Faith</dt><dd>${faithName(now.faithId)}</dd>
+      ${ruler ? `<dt>Ruler</dt><dd>${linkPer(ruler.id)}</dd>` : ''}
+    </dl>`;
+  }
+
+  const skills = Object.entries(s.knowledge).filter(([, k]) => k.acquired <= state.t)
+    .map(([t]) => `<span class="chip">${esc(TECH[t].name)}</span>`).join('');
+  const traits = Object.entries(s.traits).map(([k, v]) =>
+    `<span>${k}</span><span class="bar"><i style="width:${Math.round(v * 100)}%"></i></span>`).join('');
+  const people = sim.individuals.filter(p => p.societyId === id && p.role !== 'martyr' && (p.tally.won || p.tally.discoveries ||
+    ['prophet', 'trendsetter', 'rebel', 'chief'].includes(p.role) || (p.role === 'ruler' && (p.died ?? sim.year) - p.roleSince >= 5)))
+    .sort((a, b) => a.born - b.born);
+  const events = sim.chronicle.events.filter(e => e.actors.includes(id) && e.importance >= 2);
+
+  $('#details').innerHTML = `
+    <h2><span class="swatch" style="background:${socColor(id)}"></span>${esc(s.name)}</h2>
+    <p class="sub">Founded ${s.foundedYear}${parent ? ` by people from ${linkSoc(parent.id)}` : ' — the first people'}${ended ? `; ${ended}` : ''}</p>
+    <h3>In year ${state.t}</h3>${status}
+    <h3>Skills (as of year ${state.t})</h3><div class="chips">${skills || '—'}</div>
+    <h3>Character today</h3><div class="bars">${traits}</div>
+    ${children.length ? `<h3>Daughter societies</h3><div class="chips">${children.map(c => `<span class="chip">${linkSoc(c.id)} ${c.foundedYear}</span>`).join('')}</div>` : ''}
+    <h3>Notable people</h3>${people.length ? `<ul>${people.slice(0, 30).map(p =>
+      `<li>${linkPer(p.id)} — ${p.role === 'ruler' ? `ruler ${p.roleSince}–${p.died ?? ''}` : `${ROLE_LABELS[p.role].toLowerCase()}, ${p.born}–${p.died ?? ''}`}</li>`).join('')}</ul>` : '<p class="hint">None recorded.</p>'}
+    <h3>History</h3>${eventList(events, 60)}`;
+  showTab('details');
+}
+
+function showPerson(id) {
+  const sim = state.sim;
+  const p = personById(sim, id);
+  if (!p) return;
+  const dyn = p.dynastyId ? sim.dynasties[p.dynastyId - 1] : null;
+  const events = sim.chronicle.events.filter(e => e.people.includes(id));
+  const traits = Object.entries(p.traits).map(([k, v]) =>
+    `<span>${k}</span><span class="bar"><i style="width:${Math.round(v * 100)}%"></i></span>`).join('');
+  const deaths = { natural: 'of natural causes', battle: 'in battle', martyred: 'as a martyr', deposed: 'deposed',
+                   fell_with_people: 'with their people' };
+  const t = p.tally;
+  $('#details').innerHTML = `
+    <h2>${esc(fullName(p))}</h2>
+    <p class="sub">${ROLE_LABELS[p.role]} of ${linkSoc(p.societyId)} · born ${p.born}` +
+    `${p.died !== null ? `, died ${p.died} ${deaths[p.death] || ''} (aged ${p.died - p.born})` : ' · still alive'}</p>
+    <dl>
+      ${p.role === 'ruler' ? `<dt>Reign</dt><dd>${p.roleSince}–${p.died ?? 'today'}</dd>` : ''}
+      ${dyn ? `<dt>Dynasty</dt><dd>${esc(dyn.name)} (${dyn.founded}–${dyn.ended ?? 'today'}, ${dyn.rulers.length} rulers)</dd>` : ''}
+      ${t.wars ? `<dt>Wars</dt><dd>${t.wars} fought, ${t.won} won${t.conquests ? `, ${t.conquests} conquests` : ''}</dd>` : ''}
+      ${t.discoveries ? `<dt>Discoveries</dt><dd>${t.discoveries}</dd>` : ''}
+    </dl>
+    <h3>Character</h3><div class="bars">${traits}</div>
+    <h3>Appears in</h3>${eventList(events, 40)}`;
+  showTab('details');
+}
+
+function showEvent(id) {
+  const sim = state.sim;
+  const e = sim.chronicle.get(id);
+  if (!e) return;
+  state.focusEvent = e;
+  // Why: conditions at the time, then the chain of earlier events, walked back in time
+  const conds = ev => ev.causes.filter(c => c.kind === 'condition').map(c => `<span class="chip">${causeText(c)}</span>`).join(' ');
+  const linked = ev => ev.causes.filter(c => c.kind === 'event').map(c => sim.chronicle.get(c.eventId));
+  const tree = ev => `<li><span class="yr">${ev.year}</span>${linkEv(ev, narrate(ev))} ${conds(ev)}` +
+    (linked(ev).length ? `<ul class="tree">${linked(ev).map(tree).join('')}</ul>` : '') + '</li>';
+  const led = sim.chronicle.events.filter(x => x.causes.some(c => c.eventId === id));
+  $('#details').innerHTML = `
+    <p class="sub">Year ${e.year} · ${e.type.replace(/_/g, ' ')}</p>
+    <p class="narr">${narrate(e)}</p>
+    <h3>Why it happened</h3>
+    ${e.causes.length ? `<div class="chips">${conds(e)}</div>` +
+      (linked(e).length ? `<ul class="tree">${linked(e).map(tree).join('')}</ul>` : '') : '<p class="hint">No recorded causes.</p>'}
+    <h3>What it led to</h3>${eventList(led)}`;
+  showTab('details');
+  setYear(e.year);
+}
+
+/* ---------- interaction ---------- */
+
+function select(id) {
+  state.selected = id;
+  state.filtered = null;
+  $('#selected-name').textContent = id !== null ? society(id).name : 'selected society';
+}
+
+function setYear(t) {
+  state.t = Math.max(0, Math.min(state.years, Math.round(t / SNAP_EVERY) * SNAP_EVERY));
+  $('#year').value = state.t;
+  renderAll();
+}
+
+function renderAll(scroll = true) {
+  if (!state.sim) return;
+  $('#year-label').textContent = `Year ${state.t}`;
+  drawMap();
+  renderLegend();
+  renderRanking();
+  renderChronicle(scroll);
+}
+
+function stopPlaying() {
+  state.playing = false;
+  clearInterval(state.playTimer);
+  $('#play').textContent = '▶';
+}
+
+function togglePlay() {
+  if (state.playing) return stopPlaying();
+  if (state.t >= state.years) setYear(0);
+  state.playing = true;
+  $('#play').textContent = '❚❚';
+  state.playTimer = setInterval(() => {
+    if (state.t >= state.years) return stopPlaying();
+    setYear(state.t + SNAP_EVERY);
+  }, 90);
+}
+
+/** Clicks on names, events and list rows anywhere in the page */
+document.addEventListener('click', evt => {
+  const a = evt.target.closest('[data-soc], [data-per], [data-ev]');
+  if (!a || !state.sim) return;
+  evt.preventDefault();
+  if (a.dataset.soc) { select(+a.dataset.soc); showSociety(+a.dataset.soc); renderAll(false); }
+  else if (a.dataset.per) showPerson(+a.dataset.per);
+  else if (a.dataset.ev) showEvent(+a.dataset.ev);
+});
+
+canvas.addEventListener('click', evt => {
+  if (!state.sim) return;
+  const c = cellAt(evt);
+  const o = c ? snapAt(state.t).owners[c.id] : -1;
+  select(o >= 0 ? o : null);
+  state.focusEvent = null;
+  if (o >= 0) showSociety(o); else showDetailsHint();
+  renderAll(false);
+});
+canvas.addEventListener('mousemove', showTooltip);
+canvas.addEventListener('mouseleave', () => ($('#tooltip').hidden = true));
+
+$('#year').addEventListener('input', e => { stopPlaying(); setYear(+e.target.value); });
+$('#play').addEventListener('click', togglePlay);
+document.querySelectorAll('.modes button').forEach(b => b.addEventListener('click', () => {
+  state.mode = b.dataset.mode;
+  document.querySelectorAll('.modes button').forEach(x => x.classList.toggle('on', x === b));
+  renderAll(false);
+}));
+document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+$('#importance').addEventListener('change', e => { state.minImportance = +e.target.value; state.filtered = null; state.limit = 250; renderChronicle(); });
+$('#only-selected').addEventListener('change', e => { state.onlySelected = e.target.checked; state.filtered = null; renderChronicle(); });
+$('#show-earlier').addEventListener('click', () => { state.limit += 500; renderChronicle(false); });
+$('#random-seed').addEventListener('click', () => { $('#seed').value = 1 + Math.floor(Math.random() * 99999); });
+$('#run-form').addEventListener('submit', e => { e.preventDefault(); run(+$('#seed').value || 1, +$('#years').value); });
+document.addEventListener('keydown', e => {
+  if (!state.sim || e.target.matches('input, select')) return;
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  if (e.code === 'ArrowRight') { stopPlaying(); setYear(state.t + SNAP_EVERY); }
+  if (e.code === 'ArrowLeft') { stopPlaying(); setYear(state.t - SNAP_EVERY); }
+});
+
+/* ---------- start ---------- */
+
+const params = new URLSearchParams(location.hash.slice(1));
+if (params.get('seed')) $('#seed').value = params.get('seed');
+if (params.get('years')) $('#years').value = params.get('years');
+run(+$('#seed').value || 42, +$('#years').value || 1000);

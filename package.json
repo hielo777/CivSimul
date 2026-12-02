@@ -4,6 +4,8 @@
   "description": "Simulates the history of a fictional planet",
   "type": "module",
   "scripts": {
-    "demo": "node demo.js 42 1000 --tree"
+    "demo": "node demo.js 42 1000 --tree",
+    "view": "node serve.js",
+    "build": "node build.js"
   }
 }
