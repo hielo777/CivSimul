@@ -4,7 +4,7 @@
  */
 import {
   createSim, step, NARRATE, BIOMES, TECH, totalPopulation, fullName, personById,
-  annotateImportance, ORDERS, rulerTitle,
+  annotateImportance, ORDERS, rulerTitle, alliesOf,
 } from '../index.js';
 
 /* ---------- constants ---------- */
@@ -80,7 +80,8 @@ function snapshot(sim) {
       sick: s.epidemic ? s.epidemic.id : 0, load: s.health.load, immunity: s.health.immunity });
   }
   const trade = (sim.trade || []).map(t => [t.a, t.b, t.bySea]);
-  return { year: sim.year, owners, soc, trade };
+  const alliances = (sim.alliances || []).filter(x => x.ended === null).map(x => [x.a, x.b, x.againstId]);
+  return { year: sim.year, owners, soc, trade, alliances };
 }
 
 async function run(seed, years, continents = 2) {
@@ -159,7 +160,7 @@ function drawMap() {
       const o = owners[c.id];
       if (o < 0) continue;
       if (state.mode === 'political') ctx.fillStyle = socColor(o, 0.58);
-      else if (state.mode === 'trade') ctx.fillStyle = socColor(o, 0.28);
+      else if (state.mode === 'trade' || state.mode === 'alliances') ctx.fillStyle = socColor(o, 0.28);
       else if (state.mode === 'government') {
         // Colour by form of government; faded when its legitimacy is low
         const g = soc.get(o);
@@ -252,6 +253,27 @@ function drawMap() {
     ctx.setLineDash([]);
   }
 
+  // Alliances: gold links between allies; red rings mark the threats they formed against
+  if (state.mode === 'alliances') {
+    const centre = id => { const c = cells[soc.get(id).capital]; return [c.x * CELL + CELL / 2, c.y * CELL + CELL / 2]; };
+    const threats = new Set();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255, 214, 90, 0.95)';
+    ctx.lineWidth = 2.5;
+    for (const [a, b, against] of snap.alliances) {
+      if (!soc.has(a) || !soc.has(b)) continue;
+      if (against !== null && soc.has(against)) threats.add(against);
+      const [x1, y1] = centre(a), [x2, y2] = centre(b);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(190, 30, 30, 0.95)';
+    ctx.lineWidth = 3;
+    for (const id of threats) {
+      const [x, y] = centre(id);
+      ctx.beginPath(); ctx.arc(x, y, CELL * 0.8, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+
   // Capitals and names of the largest societies
   const top = [...soc.entries()].sort((a, b) => b[1].pop - a[1].pop).slice(0, 10);
   ctx.font = `600 ${Math.round(CELL * 0.72)}px "Iowan Old Style", Palatino, Georgia, serif`;
@@ -336,6 +358,11 @@ function renderLegend() {
     el.innerHTML = Object.entries(ORDERS).filter(([k]) => counts[k]).map(([k, o]) =>
       `<span><i style="background:rgb(${o.colour.join(',')})"></i>${o.label} (${counts[k]})</span>`).join('') +
       '<span>Faded colour = low legitimacy.</span>';
+  } else if (state.mode === 'alliances') {
+    const n = snapAt(state.t).alliances.length;
+    el.innerHTML = `<span><i style="background:rgb(255,214,90)"></i>Alliance (${n})</span>` +
+      '<span><i style="background:rgb(190,30,30)"></i>Threat they formed against</span>' +
+      '<span>Allies never fight each other and may come to each other\'s aid.</span>';
   } else if (state.mode === 'trade') {
     const t = snapAt(state.t).trade;
     el.innerHTML = `<span><i style="background:rgba(40,30,20,0.75)"></i>Land trade (${t.filter(x => !x.at(2)).length})</span>` +
@@ -422,6 +449,7 @@ function showSociety(id) {
       <dt>Government</dt><dd>${ORDERS[now.order].label} since ${now.orderSince} · legitimacy ${Math.round(now.legitimacy * 100)}%</dd>
       <dt>Faith</dt><dd>${faithName(now.faithId)}</dd>
       <dt>Trade partners</dt><dd>${now.tradePartners}</dd>
+      <dt>Allies</dt><dd>${snap.alliances.filter(x => x[0] === id || x[1] === id).map(x => linkSoc(x[0] === id ? x[1] : x[0])).join(', ') || 'none'}</dd>
       <dt>Health</dt><dd>disease load ${Math.round(now.load * 100)}% · immunity ${Math.round(now.immunity * 100)}%` +
         `${now.sick ? ` · <b>suffering ${esc(state.sim.epidemics[now.sick - 1].name)}</b>` : ''}</dd>
       ${ruler ? `<dt>${esc(rulerTitle(now.order, ruler.sex).replace(/^./, c => c.toUpperCase()))}</dt><dd>${linkPer(ruler.id)}</dd>` : ''}

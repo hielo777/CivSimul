@@ -245,3 +245,16 @@ export function demographyYear(society) {
  * @property {Cause[]} causes
  * @property {Object} data         type-specific payload
  */
+
+/** Fighting strength: men of fighting age, martial culture, weapons, morale, a general and the form of government */
+const FIGHTING = i => i >= 3 && i <= 8; // 15–44
+export function militaryStrength(s) {
+  const fighters = s.cohorts.male.reduce((a, v, i) => a + (FIGHTING(i) ? v : 0), 0);
+  let tech = 1;
+  if (s.knowledge.copperWorking) tech *= 1.2;
+  if (s.knowledge.bronzeWorking) tech *= 1.4;
+  if (s.knowledge.ironWorking) tech *= 1.3;
+  if (s.knowledge.animalHusbandry) tech *= 1.1;
+  // morale matters; a living general (stats.commander) adds 30 %
+  return fighters * (0.6 + s.traits.martial) * tech * (0.5 + s.happiness) * (s.stats.commander || 1) * orderOf(s).military;
+}

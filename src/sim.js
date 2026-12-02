@@ -1,4 +1,5 @@
 /** The simulation state and the yearly loop that connects all systems */
+import { diplomacyPhase } from './diplomacy.js';
 import { diseasePhase } from './disease.js';
 import { ordersPhase } from './orders.js';
 import { orderOf } from './orderTypes.js';
@@ -171,6 +172,7 @@ export function step(sim, years) {
     diseasePhase(sim);
     individualsPhase(sim);
     ordersPhase(sim);
+    diplomacyPhase(sim);
     conflictPhase(sim);
     for (const s of sim.societies) checkExtinction(sim, s);
 
@@ -178,7 +180,7 @@ export function step(sim, years) {
     for (const rel of Object.values(sim.relations)) {
       rel.kinship *= 0.997;
       for (const k of Object.keys(rel.grievance)) rel.grievance[k] *= 0.99;
-      rel.trust += (0.4 - rel.trust) * 0.01;
+      rel.trust += (0.4 - rel.trust) * 0.003; // trust slowly returns to neutral unless renewed
     }
   }
 }

@@ -1,21 +1,13 @@
 /** Contact and war */
 import { orderOf, adjustLegitimacy } from './orderTypes.js';
+import { militaryStrength } from './society.js';
+import { callAllies } from './diplomacy.js';
 import { FIGHTING_AGE, randInt } from './util.js';
 import { neighbors } from './world.js';
 import { territoryCells } from './society.js';
 import { createIndividual, currentRuler, killIndividual, livingWith, tryCoup } from './individuals.js';
-import { addGrievance, endSociety, getRelation, grievanceOf, killFraction, learnFrom, movePeople, neighborSocieties, setRelation, treeKinship } from './relations.js';
+import { addGrievance, endSociety, getRelation, grievanceOf, killFraction, learnFrom, movePeople, neighborSocieties, setRelation, treeKinship, allianceBetween, alliesOf } from './relations.js';
 
-export function militaryStrength(s) {
-  const fighters = s.cohorts.male.reduce((a, v, i) => a + (FIGHTING_AGE(i) ? v : 0), 0);
-  let tech = 1;
-  if (s.knowledge.copperWorking) tech *= 1.2;
-  if (s.knowledge.bronzeWorking) tech *= 1.4;
-  if (s.knowledge.ironWorking) tech *= 1.3;
-  if (s.knowledge.animalHusbandry) tech *= 1.1;
-  // morale matters; a living general (stats.commander) adds 30 %
-  return fighters * (0.6 + s.traits.martial) * tech * (0.5 + s.happiness) * (s.stats.commander || 1) * orderOf(s).military;
-}
 
 /** Neighbours get to know each other; some of them go to war. */
 export function conflictPhase(sim) {
@@ -34,9 +26,12 @@ export function conflictPhase(sim) {
       }
       if (d.memory.lastWarYear === sim.year) continue;
       if (rel.truceUntil > sim.year) continue; // a truce holds after every war
+      if (allianceBetween(sim, a.id, d.id)) continue; // allies don't attack each other
 
       const A = militaryStrength(a);
       const D = militaryStrength(d) * (d.lifestyle === 'settled' ? 1.25 : 1); // defenders' advantage
+      // An attacker must reckon with the target's allies, who may come to its aid
+      const backing = alliesOf(sim, d).filter(x => x.id !== a.id).reduce((sum, x) => sum + 0.6 * militaryStrength(x), 0);
       const grudge = grievanceOf(rel, a.id);
       // Land hunger means real hunger: well above carrying capacity, not just living at it
       const hungry = Math.max(0, a.stats.pressure - 1.1);
@@ -53,8 +48,9 @@ export function conflictPhase(sim) {
       else if (holy) p += 0.0006 * a.traits.pious * (ruler ? 1 + ruler.traits.zeal : 1) * orderOf(a).holyWar;
       // The form of government, and its vigour: young, confident orders expand; old ones stagnate
       p *= orderOf(a).war * (0.6 + 0.8 * (a.order?.legitimacy ?? 0.5));
-      p *= Math.min(2, A / Math.max(D, 1));          // rarely attack someone stronger
-      p *= (1 - rel.kinship * 0.8) * (1 - rel.trust * 0.5);
+      p *= Math.min(2, A / Math.max(D + backing, 1)); // rarely attack someone stronger, or well allied
+      // Kinship restrains war between related peoples; trust built over time can do the same for strangers
+      p *= (1 - rel.kinship * 0.8) * (1 - 0.85 * Math.max(0, Math.min(1, (rel.trust - 0.3) / 0.7)));
       if (rng() >= p) continue;
 
       const causes = [];
@@ -84,7 +80,17 @@ export function wageWar(sim, a, d, A, D, causes) {
     leaders[side.id] = [g, r && r.traits.ambition > 0.6 ? r : null].filter(Boolean);
     leaders[side.id].forEach(x => x.tally.wars++);
   }
-  const aWins = rng() < A / (A + D);
+  // The defender's allies decide whether to march (diplomacy.js)
+  const allies = callAllies(sim, a, d);
+  const D2 = D + allies.reduce((sum, x) => sum + 0.7 * militaryStrength(x), 0);
+  const aWins = rng() < A / (A + D2);
+  for (const x of allies) {
+    killFraction(x, 0.03 + rng() * 0.05, FIGHTING_AGE, ['male']);
+    x.stats.weariness = Math.min(0.9, (x.stats.weariness || 0) + 0.1);
+    x.memory.lastWarYear = sim.year;
+    const r = getRelation(sim, x.id, a.id);
+    if (r) { addGrievance(r, x.id, 0.1); r.trust = Math.max(0, r.trust - 0.1); }
+  }
   const w = aWins ? a : d, l = aWins ? d : a;
   const losses = {
     [w.id]: Math.round(killFraction(w, 0.05 + rng() * 0.08, FIGHTING_AGE, ['male'])),
@@ -128,7 +134,7 @@ export function wageWar(sim, a, d, A, D, causes) {
 
   const warId = chronicle.record({ year: sim.year, type: 'war', actors: [a.id, d.id], cells: [a.capital, d.capital],
     causes, people: [...leaders[a.id], ...leaders[d.id]].map(x => x.id),
-    data: { attacker: a.id, winner: w.id, losses, cellsTaken, fallen: fallen.map(x => x.id),
+    data: { attacker: a.id, winner: w.id, losses, cellsTaken, fallen: fallen.map(x => x.id), allies: allies.map(x => x.id),
             leaders: { [a.id]: leaders[a.id].map(x => x.id), [d.id]: leaders[d.id].map(x => x.id) } } });
   for (const x of fallen) killIndividual(sim, x, 'battle');
 

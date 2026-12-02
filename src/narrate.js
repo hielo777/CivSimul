@@ -49,7 +49,8 @@ export const NARRATE = {
     const led = id => (e.data.leaders?.[id]?.length ? ` (led by ${listNames(e.data.leaders[id].map(x.p))})` : '');
     const f = e.data.fallen || [];
     const fallen = f.length ? ` ${listNames(f.map(x.p))} ${f.length === 1 ? 'falls' : 'fall'} in battle.` : '';
-    return `The ${n(a)}${led(a)} attack the ${n(d)}${led(d)}; ` +
+    const aided = e.data.allies?.length ? `, aided by the ${listNames(e.data.allies.map(n))}` : '';
+    return `The ${n(a)}${led(a)} attack the ${n(d)}${led(d)}${aided}; ` +
       (e.data.winner === a ? `the ${n(a)} win` + (e.data.cellsTaken ? ` and take ${e.data.cellsTaken} cell(s)` : '')
                            : 'the attack is repelled') + `. About ${deaths} die.` + fallen;
   },
@@ -66,6 +67,17 @@ export const NARRATE = {
   dissolution:    (e, n, x) => `The ${n(e.actors[0])} fall apart` +
                                (e.people.length ? ` in a revolt led by ${x.p(e.people[0])}` : '') +
                                `; their people join the ${listNames(e.actors.slice(1).map(n))}.`,
+  alliance:       (e, n) => `The ${n(e.actors[0])} and the ${n(e.actors[1])} swear an alliance` +
+                            (e.data.against ? ` against the ${n(e.data.against)}.` : ' of friendship.'),
+  alliance_broken: (e, n) => {
+    const [a, b] = e.actors, years = e.data.years;
+    switch (e.data.reason) {
+      case 'abandoned': return `Abandoned in war, the alliance of the ${n(a)} and the ${n(b)} breaks after ${years} years.`;
+      case 'ambition':  return `An ambitious ruler casts aside the ${years}-year alliance of the ${n(a)} and the ${n(b)}.`;
+      case 'lapsed':    return `With the danger past, the alliance of the ${n(a)} and the ${n(b)} lapses after ${years} years.`;
+      default:          return `Distrust ends the ${years}-year alliance of the ${n(a)} and the ${n(b)}.`;
+    }
+  },
   collapse:       (e, n) => `The ${e.data.wasEmpire ? 'empire' : 'realm'} of the ${n(e.actors[0])} falls apart into ${e.data.pieces} states: ` +
                             `the ${listNames(e.actors.slice(1).map(n))} go their own way.`,
   refuge:         (e, n) => `The ${n(e.actors[0])} lose their home and wander as refugees to (${e.data.to}).`,

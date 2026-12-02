@@ -11,7 +11,7 @@ const BASE = {
   extinction: 3, usurpation: 3, new_order: 3, collapse: 3,
   split: 2, war: 2, discovery: 2, contact: 2, conversion: 2, dynasty_founded: 2,
   succession_crisis: 2, martyrdom: 2, refuge: 2, famine: 2,
-  voyage: 2, trade_route: 2,
+  voyage: 2, trade_route: 2, alliance: 2, alliance_broken: 2,
   migration: 1, expansion: 1, knowledge_lost: 1, disaster: 1, ruler_death: 1, learned: 1,
   prophet_death: 1, cultural_shift: 1,
 };
@@ -34,6 +34,7 @@ export function importance(e, firstInWorld = false) {
     case 'war':        if (sum(e.data.losses) < 60) v = 1; break;
     case 'ruler_death': if (e.data.reign >= 40 || e.data.cause === 'battle') v = 2; break;
     case 'prophet_death': if (e.data.followers >= 3) v = 2; break;
+    case 'alliance_broken': if (e.data.reason === 'lapsed') v = 1; break;
     // An outbreak is major when it grows into a pandemic; an arrival is notable when it kills a fifth or more
     case 'epidemic':   v = (e.data.totalDeaths || 0) >= 3000 ? 3 : (e.data.totalDeaths || 0) >= 500 ? 2 : 1; break;
     case 'plague':     v = e.data.minor ? 0 : e.data.share >= 0.2 ? 2 : 1; break;
@@ -45,11 +46,17 @@ export function importance(e, firstInWorld = false) {
 export function annotateImportance(chronicle) {
   const discovered = new Set();
   const routes = new Set(); // landmass pairs already linked by trade
+  const coalitions = new Map(); // threat id → year of the first alliance against it
   for (const e of chronicle.events) {
     let first = false;
     if (e.type === 'discovery') { first = !discovered.has(e.data.tag); discovered.add(e.data.tag); }
     if (e.type === 'trade_route') { const k = e.data.landmasses.join('-'); first = !routes.has(k); routes.add(k); }
     if (e.type === 'discovery' && first) e.data.firstInWorld = true;
     e.importance = importance(e, first);
+    // A coalition forms as many pacts; only the first against a threat (per decade) is notable
+    if (e.type === 'alliance' && e.data.against) {
+      const since = coalitions.get(e.data.against);
+      if (since !== undefined && e.year - since < 10) e.importance = 1; else coalitions.set(e.data.against, e.year);
+    }
   }
 }

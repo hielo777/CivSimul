@@ -169,3 +169,26 @@ export function checkExtinction(sim, s) {
     causes: troubles.length ? troubles : [{ kind: 'condition', key: 'too_few_people' }] });
   endSociety(sim, s, plague ? 'epidemic' : disaster ? 'disaster' : 'died_out');
 }
+
+/* ---------- alliances (formed and broken in diplomacy.js) ---------- */
+
+/**
+ * A defensive alliance between two societies.
+ * @typedef {Object} Alliance
+ * @property {number} id
+ * @property {number} a
+ * @property {number} b
+ * @property {number} since
+ * @property {number|null} againstId  the common threat it was formed against, if any
+ * @property {number|null} ended      year it ended
+ */
+
+/** The active alliance between two societies, if any */
+export const allianceBetween = (sim, a, b) =>
+  (sim.alliances || []).find(x => x.ended === null && ((x.a === a && x.b === b) || (x.a === b && x.b === a))) || null;
+
+/** Living allies of a society */
+export function alliesOf(sim, s) {
+  return (sim.alliances || []).filter(x => x.ended === null && (x.a === s.id || x.b === s.id))
+    .map(x => byId(sim, x.a === s.id ? x.b : x.a)).filter(x => x && !x.extinct);
+}

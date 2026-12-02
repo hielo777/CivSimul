@@ -173,6 +173,7 @@ span.chip[title] { cursor: help; }
           <button data-mode="faith">Faiths</button>
           <button data-mode="trade">Trade</button>
           <button data-mode="government">Government</button>
+          <button data-mode="alliances">Alliances</button>
           <button data-mode="terrain">Terrain</button>
         </div>
         <div class="world-stats" id="world-stats"></div>
@@ -379,23 +380,6 @@ function adjustLegitimacy(s, delta) {
 }
 
 return { ORDERS, newOrder, orderOf, rulerTitle, adjustLegitimacy };
-})();
-
-// ---- src/util.js
-const __src_util_js = (() => {
-/** Small shared helpers */
-
-const listNames = a => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
-
-const byId = (sim, id) => sim.societies.find(x => x.id === id);
-
-const clamp01 = v => Math.max(0, Math.min(1, v));
-
-const randInt = (rng, [a, b]) => a + Math.floor(rng() * (b - a + 1));
-
-const FIGHTING_AGE = i => i >= 3 && i <= 8; // 15–44
-
-return { listNames, byId, clamp01, randInt, FIGHTING_AGE };
 })();
 
 // ---- src/noise.js
@@ -1082,7 +1066,37 @@ function demographyYear(society) {
  * @property {Object} data         type-specific payload
  */
 
-return { canDiscover, SYLLABLES, createLanguage, deriveLanguage, makeName, createSociety, totalPopulation, territoryCells, cellCapacity, tradeBonus, updateCapacity, updateLand, recoverLand, setNomadRange, rangeCapacity, demographyYear };
+/** Fighting strength: men of fighting age, martial culture, weapons, morale, a general and the form of government */
+const FIGHTING = i => i >= 3 && i <= 8; // 15–44
+function militaryStrength(s) {
+  const fighters = s.cohorts.male.reduce((a, v, i) => a + (FIGHTING(i) ? v : 0), 0);
+  let tech = 1;
+  if (s.knowledge.copperWorking) tech *= 1.2;
+  if (s.knowledge.bronzeWorking) tech *= 1.4;
+  if (s.knowledge.ironWorking) tech *= 1.3;
+  if (s.knowledge.animalHusbandry) tech *= 1.1;
+  // morale matters; a living general (stats.commander) adds 30 %
+  return fighters * (0.6 + s.traits.martial) * tech * (0.5 + s.happiness) * (s.stats.commander || 1) * orderOf(s).military;
+}
+
+return { canDiscover, SYLLABLES, createLanguage, deriveLanguage, makeName, createSociety, totalPopulation, territoryCells, cellCapacity, tradeBonus, updateCapacity, updateLand, recoverLand, setNomadRange, rangeCapacity, demographyYear, militaryStrength };
+})();
+
+// ---- src/util.js
+const __src_util_js = (() => {
+/** Small shared helpers */
+
+const listNames = a => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+
+const byId = (sim, id) => sim.societies.find(x => x.id === id);
+
+const clamp01 = v => Math.max(0, Math.min(1, v));
+
+const randInt = (rng, [a, b]) => a + Math.floor(rng() * (b - a + 1));
+
+const FIGHTING_AGE = i => i >= 3 && i <= 8; // 15–44
+
+return { listNames, byId, clamp01, randInt, FIGHTING_AGE };
 })();
 
 // ---- src/relations.js
@@ -1259,7 +1273,117 @@ function checkExtinction(sim, s) {
   endSociety(sim, s, plague ? 'epidemic' : disaster ? 'disaster' : 'died_out');
 }
 
-return { relKey, getRelation, setRelation, grievanceOf, addGrievance, isAncestorOrSelf, treeKinship, killFraction, movePeople, learnFrom, neighborSocieties, recentTroubles, endSociety, uniqueName, spawnChild, checkExtinction };
+/* ---------- alliances (formed and broken in diplomacy.js) ---------- */
+
+/**
+ * A defensive alliance between two societies.
+ * @typedef {Object} Alliance
+ * @property {number} id
+ * @property {number} a
+ * @property {number} b
+ * @property {number} since
+ * @property {number|null} againstId  the common threat it was formed against, if any
+ * @property {number|null} ended      year it ended
+ */
+
+/** The active alliance between two societies, if any */
+const allianceBetween = (sim, a, b) =>
+  (sim.alliances || []).find(x => x.ended === null && ((x.a === a && x.b === b) || (x.a === b && x.b === a))) || null;
+
+/** Living allies of a society */
+function alliesOf(sim, s) {
+  return (sim.alliances || []).filter(x => x.ended === null && (x.a === s.id || x.b === s.id))
+    .map(x => byId(sim, x.a === s.id ? x.b : x.a)).filter(x => x && !x.extinct);
+}
+
+return { relKey, getRelation, setRelation, grievanceOf, addGrievance, isAncestorOrSelf, treeKinship, killFraction, movePeople, learnFrom, neighborSocieties, recentTroubles, endSociety, uniqueName, spawnChild, checkExtinction, allianceBetween, alliesOf };
+})();
+
+// ---- src/travel.js
+const __src_travel_js = (() => {
+/**
+ * Travel: where a society can get to.
+ *
+ * By land, people walk from cell to neighbouring land cell — so a strait or a lake stops them.
+ * By sea, a society that knows Boats can hop across a couple of ocean cells; one that knows
+ * Sailing can cross open water and reach islands and other continents.
+ */
+const { BIOMES, neighbors } = __src_world_js;
+
+/** How many ocean cells a society can cross */
+function seaRange(s) {
+  const k = s.knowledge;
+  if (k.sailing && !k.sailing.suppressed) return 7;
+  if (k.boats && !k.boats.suppressed) return 2;
+  return 0;
+}
+
+/**
+ * Land cells reachable from a society's territory.
+ * @returns {Map<number, {steps:number, bySea:boolean}>} cell id → how it is reached
+ *   (cells reachable both ways are marked as by land)
+ */
+function reachable(world, s, landSteps, { sea = true } = {}) {
+  const out = new Map();
+  const home = s.territory.map(id => world.cells[id]);
+
+  // Over land: breadth-first through habitable land cells
+  let frontier = home;
+  const seen = new Set(s.territory);
+  for (let step = 1; step <= landSteps && frontier.length; step++) {
+    const next = [];
+    for (const c of frontier) {
+      for (const n of neighbors(world, c)) {
+        if (seen.has(n.id) || !BIOMES[n.biome].habitable) continue;
+        seen.add(n.id);
+        out.set(n.id, { steps: step, bySea: false });
+        next.push(n);
+      }
+    }
+    frontier = next;
+  }
+
+  // Over sea: from the society's coast, through ocean cells, landing on any shore
+  const range = sea ? seaRange(s) : 0;
+  if (range > 0) {
+    let waves = [];
+    const wet = new Set();
+    for (const c of home) {
+      if (!c.coastal) continue;
+      for (const n of neighbors(world, c)) if (n.biome === 'ocean' && !wet.has(n.id)) { wet.add(n.id); waves.push(n); }
+    }
+    for (let step = 1; step <= range && waves.length; step++) {
+      const next = [];
+      for (const w of waves) {
+        for (const n of neighbors(world, w)) {
+          if (n.biome === 'ocean') {
+            if (!wet.has(n.id)) { wet.add(n.id); next.push(n); }
+          } else if (BIOMES[n.biome].habitable && !seen.has(n.id) && !out.has(n.id)) {
+            out.set(n.id, { steps: step, bySea: true });
+          }
+        }
+      }
+      waves = next;
+    }
+  }
+  return out;
+}
+
+/**
+ * Societies a society can reach by sea (for trade and contact). Land neighbours are handled
+ * separately by relations.neighborSocieties.
+ */
+function seaNeighbors(sim, s) {
+  if (seaRange(s) === 0) return [];
+  const ids = new Set();
+  for (const [id, how] of reachable(sim.world, s, 0)) {
+    const owner = sim.world.cells[id].ownerId;
+    if (how.bySea && owner !== null && owner !== s.id) ids.add(owner);
+  }
+  return [...ids].map(id => sim.societies.find(x => x.id === id)).filter(x => x && !x.extinct);
+}
+
+return { seaRange, reachable, seaNeighbors };
 })();
 
 // ---- src/individuals.js
@@ -1637,26 +1761,185 @@ function individualsPhase(sim) {
 return { createIndividual, personById, fullName, livingWith, currentRuler, endDynasty, enthrone, killIndividual, tryCoup, leadershipMood, individualsPhase };
 })();
 
+// ---- src/diplomacy.js
+const __src_diplomacy_js = (() => {
+/**
+ * Diplomacy: trust built by shared experience, and defensive alliances.
+ *
+ * Kinship restrains war between related peoples, but it fades over the generations. What can take
+ * its place is trust, built by shared experience:
+ *   - trading with each other (trade.js)
+ *   - sharing a faith
+ *   - standing together against a common enemy, and staying allied
+ * and lost through war, betrayal and old grudges.
+ *
+ * Neighbours that trust each other and face a common threat (a strong, aggressive neighbour) swear
+ * defensive alliances. Allies never attack each other, a would-be attacker must reckon with the
+ * target's allies (conflict.js), and when war comes allies may march to help — or abandon their
+ * partner, which breaks trust and often the alliance.
+ */
+const { byId } = __src_util_js;
+const { getRelation, neighborSocieties, allianceBetween, alliesOf, addGrievance } = __src_relations_js;
+const { seaNeighbors } = __src_travel_js;
+const { currentRuler } = __src_individuals_js;
+const { militaryStrength } = __src_society_js;
+
+const THREAT_MEMORY = 40; // years an aggressor's wars are remembered
+
+/** Societies a society deals with: land neighbours and sea neighbours */
+const contactsOf = (sim, s) => {
+  const out = new Map();
+  for (const t of neighborSocieties(sim, s)) out.set(t.id, t);
+  for (const t of seaNeighbors(sim, s)) out.set(t.id, t);
+  return [...out.values()];
+};
+
+/**
+ * Who is threatening? A society that has started wars recently and is markedly stronger than
+ * the average of its neighbours — or any empire or military regime.
+ */
+function findThreats(sim) {
+  const started = new Map();
+  for (let i = sim.chronicle.events.length - 1; i >= 0; i--) {
+    const e = sim.chronicle.events[i];
+    if (e.year < sim.year - THREAT_MEMORY) break;
+    if (e.type === 'war') started.set(e.data.attacker, (started.get(e.data.attacker) || 0) + 1);
+  }
+  const threats = new Set();
+  for (const s of sim.societies) {
+    if (s.extinct || s.lifestyle !== 'settled') continue;
+    const near = neighborSocieties(sim, s);
+    if (!near.length) continue;
+    const mine = militaryStrength(s);
+    const theirs = near.reduce((a, t) => a + militaryStrength(t), 0) / near.length;
+    const aggressive = (started.get(s.id) || 0) >= 2 || ['empire', 'military'].includes(s.order?.type);
+    if (aggressive && mine > 1.3 * theirs) threats.add(s.id);
+  }
+  return threats;
+}
+
+function endAlliance(sim, al, reason, causes = []) {
+  al.ended = sim.year;
+  const a = byId(sim, al.a), b = byId(sim, al.b);
+  if (a.extinct || b.extinct) return; // nothing to tell: one side is gone
+  sim.chronicle.record({ year: sim.year, type: 'alliance_broken', actors: [al.a, al.b], causes,
+    data: { reason, years: sim.year - al.since, allianceId: al.id } });
+}
+
+function diplomacyPhase(sim) {
+  const { rng, chronicle } = sim;
+  sim.alliances ||= [];
+  const active = sim.societies.filter(s => !s.extinct);
+  const threats = findThreats(sim);
+  const contacts = new Map(active.map(s => [s.id, contactsOf(sim, s)]));
+
+  // ---- Trust from shared experience
+  for (const s of active) {
+    for (const t of contacts.get(s.id)) {
+      if (t.id < s.id) continue; // each pair once
+      const rel = getRelation(sim, s.id, t.id);
+      if (!rel) continue;
+      if (s.faithId && s.faithId === t.faithId) rel.trust = Math.min(1, rel.trust + 0.002);
+      if (allianceBetween(sim, s.id, t.id)) rel.trust = Math.min(1, rel.trust + 0.003);
+    }
+  }
+
+  // ---- Alliances end: distrust, ambition, or a threat that has passed
+  for (const al of sim.alliances) {
+    if (al.ended !== null) continue;
+    const a = byId(sim, al.a), b = byId(sim, al.b);
+    if (a.extinct || b.extinct) { al.ended = sim.year; continue; }
+    const rel = getRelation(sim, al.a, al.b);
+    if (rel.trust < 0.45) { endAlliance(sim, al, 'distrust', [{ kind: 'condition', key: 'distrust', value: +rel.trust.toFixed(2) }]); continue; }
+    // An ambitious ruler of a much stronger partner may cast the alliance aside
+    for (const [x, y] of [[a, b], [b, a]]) {
+      const ruler = currentRuler(sim, x);
+      if (ruler && ruler.traits.ambition > 0.8 && militaryStrength(x) > 2 * militaryStrength(y) && rng() < 0.01) {
+        addGrievance(rel, y.id, 0.2);
+        endAlliance(sim, al, 'ambition', [{ kind: 'condition', key: 'ambitious_ruler' }]);
+        al.brokenBy = x.id;
+        break;
+      }
+    }
+    if (al.ended !== null) continue;
+    // The common enemy is gone or tamed: the alliance quietly lapses after a generation
+    const threat = al.againstId !== null ? byId(sim, al.againstId) : null;
+    if (threat && (threat.extinct || !threats.has(threat.id))) {
+      al.calmSince ??= sim.year;
+      if (sim.year - al.calmSince > 40 && rng() < 0.02) endAlliance(sim, al, 'lapsed', [{ kind: 'condition', key: 'threat_passed' }]);
+    } else al.calmSince = null;
+  }
+
+  // ---- New alliances: trusted neighbours facing a common threat (or very close friends)
+  for (const a of active) {
+    for (const b of contacts.get(a.id)) {
+      if (b.id < a.id || allianceBetween(sim, a.id, b.id) || threats.has(a.id) || threats.has(b.id)) continue;
+      const rel = getRelation(sim, a.id, b.id);
+      if (!rel || rel.trust < 0.6) continue;
+      const lastWar = chronicle.lastBetween('war', a.id, b.id);
+      if (lastWar && lastWar.year > sim.year - 30) continue;
+      const nearA = new Set(contacts.get(a.id).map(t => t.id));
+      const common = contacts.get(b.id).map(t => t.id).filter(id => nearA.has(id) && threats.has(id));
+      const sameFaith = a.faithId && a.faithId === b.faithId;
+      const chance = common.length ? 0.06 : rel.trust > 0.85 && sameFaith ? 0.004 : 0;
+      if (rng() >= chance) continue;
+
+      const enemy = common.length ? byId(sim, common[0]) : null;
+      const al = { id: sim.alliances.length + 1, a: a.id, b: b.id, since: sim.year, againstId: enemy ? enemy.id : null, ended: null };
+      sim.alliances.push(al);
+      const enemyWar = enemy && chronicle.events.findLast?.(e => e.type === 'war' && e.data.attacker === enemy.id);
+      chronicle.record({ year: sim.year, type: 'alliance', actors: enemy ? [a.id, b.id, enemy.id] : [a.id, b.id],
+        causes: [
+          ...(enemy ? [enemyWar ? { kind: 'event', key: 'common_threat', eventId: enemyWar.id } : { kind: 'condition', key: 'common_threat' }] : []),
+          { kind: 'condition', key: 'trust', value: +rel.trust.toFixed(2) },
+          ...(sameFaith ? [{ kind: 'condition', key: 'shared_faith' }] : []),
+        ],
+        data: { allianceId: al.id, against: enemy ? enemy.id : null } });
+    }
+  }
+}
+
+/**
+ * When `d` is attacked by `a`, its allies decide whether to help. Returns the allies who join.
+ * Those who don't lose much of the trust between them, and often the alliance itself.
+ */
+function callAllies(sim, a, d) {
+  const joined = [];
+  for (const ally of alliesOf(sim, d)) {
+    if (ally.id === a.id || allianceBetween(sim, ally.id, a.id)) continue; // allied to both: stays out
+    const rel = getRelation(sim, ally.id, d.id);
+    const willing = 0.35 + 0.6 * rel.trust - 0.4 * (ally.stats.weariness || 0);
+    if (sim.rng() < willing) {
+      joined.push(ally);
+      rel.trust = Math.min(1, rel.trust + 0.05); // comrades in arms
+    } else {
+      rel.trust = Math.max(0, rel.trust - 0.35);
+      addGrievance(rel, d.id, 0.2);
+      const al = allianceBetween(sim, ally.id, d.id);
+      if (al && sim.rng() < 0.6) {
+        al.brokenBy = ally.id;
+        endAlliance(sim, al, 'abandoned', [{ kind: 'condition', key: 'abandoned_ally' }]);
+      }
+    }
+  }
+  return joined;
+}
+
+return { diplomacyPhase, callAllies };
+})();
+
 // ---- src/conflict.js
 const __src_conflict_js = (() => {
 /** Contact and war */
 const { orderOf, adjustLegitimacy } = __src_orderTypes_js;
+const { militaryStrength } = __src_society_js;
+const { callAllies } = __src_diplomacy_js;
 const { FIGHTING_AGE, randInt } = __src_util_js;
 const { neighbors } = __src_world_js;
 const { territoryCells } = __src_society_js;
 const { createIndividual, currentRuler, killIndividual, livingWith, tryCoup } = __src_individuals_js;
-const { addGrievance, endSociety, getRelation, grievanceOf, killFraction, learnFrom, movePeople, neighborSocieties, setRelation, treeKinship } = __src_relations_js;
+const { addGrievance, endSociety, getRelation, grievanceOf, killFraction, learnFrom, movePeople, neighborSocieties, setRelation, treeKinship, allianceBetween, alliesOf } = __src_relations_js;
 
-function militaryStrength(s) {
-  const fighters = s.cohorts.male.reduce((a, v, i) => a + (FIGHTING_AGE(i) ? v : 0), 0);
-  let tech = 1;
-  if (s.knowledge.copperWorking) tech *= 1.2;
-  if (s.knowledge.bronzeWorking) tech *= 1.4;
-  if (s.knowledge.ironWorking) tech *= 1.3;
-  if (s.knowledge.animalHusbandry) tech *= 1.1;
-  // morale matters; a living general (stats.commander) adds 30 %
-  return fighters * (0.6 + s.traits.martial) * tech * (0.5 + s.happiness) * (s.stats.commander || 1) * orderOf(s).military;
-}
 
 /** Neighbours get to know each other; some of them go to war. */
 function conflictPhase(sim) {
@@ -1675,9 +1958,12 @@ function conflictPhase(sim) {
       }
       if (d.memory.lastWarYear === sim.year) continue;
       if (rel.truceUntil > sim.year) continue; // a truce holds after every war
+      if (allianceBetween(sim, a.id, d.id)) continue; // allies don't attack each other
 
       const A = militaryStrength(a);
       const D = militaryStrength(d) * (d.lifestyle === 'settled' ? 1.25 : 1); // defenders' advantage
+      // An attacker must reckon with the target's allies, who may come to its aid
+      const backing = alliesOf(sim, d).filter(x => x.id !== a.id).reduce((sum, x) => sum + 0.6 * militaryStrength(x), 0);
       const grudge = grievanceOf(rel, a.id);
       // Land hunger means real hunger: well above carrying capacity, not just living at it
       const hungry = Math.max(0, a.stats.pressure - 1.1);
@@ -1694,8 +1980,9 @@ function conflictPhase(sim) {
       else if (holy) p += 0.0006 * a.traits.pious * (ruler ? 1 + ruler.traits.zeal : 1) * orderOf(a).holyWar;
       // The form of government, and its vigour: young, confident orders expand; old ones stagnate
       p *= orderOf(a).war * (0.6 + 0.8 * (a.order?.legitimacy ?? 0.5));
-      p *= Math.min(2, A / Math.max(D, 1));          // rarely attack someone stronger
-      p *= (1 - rel.kinship * 0.8) * (1 - rel.trust * 0.5);
+      p *= Math.min(2, A / Math.max(D + backing, 1)); // rarely attack someone stronger, or well allied
+      // Kinship restrains war between related peoples; trust built over time can do the same for strangers
+      p *= (1 - rel.kinship * 0.8) * (1 - 0.85 * Math.max(0, Math.min(1, (rel.trust - 0.3) / 0.7)));
       if (rng() >= p) continue;
 
       const causes = [];
@@ -1725,7 +2012,17 @@ function wageWar(sim, a, d, A, D, causes) {
     leaders[side.id] = [g, r && r.traits.ambition > 0.6 ? r : null].filter(Boolean);
     leaders[side.id].forEach(x => x.tally.wars++);
   }
-  const aWins = rng() < A / (A + D);
+  // The defender's allies decide whether to march (diplomacy.js)
+  const allies = callAllies(sim, a, d);
+  const D2 = D + allies.reduce((sum, x) => sum + 0.7 * militaryStrength(x), 0);
+  const aWins = rng() < A / (A + D2);
+  for (const x of allies) {
+    killFraction(x, 0.03 + rng() * 0.05, FIGHTING_AGE, ['male']);
+    x.stats.weariness = Math.min(0.9, (x.stats.weariness || 0) + 0.1);
+    x.memory.lastWarYear = sim.year;
+    const r = getRelation(sim, x.id, a.id);
+    if (r) { addGrievance(r, x.id, 0.1); r.trust = Math.max(0, r.trust - 0.1); }
+  }
   const w = aWins ? a : d, l = aWins ? d : a;
   const losses = {
     [w.id]: Math.round(killFraction(w, 0.05 + rng() * 0.08, FIGHTING_AGE, ['male'])),
@@ -1769,7 +2066,7 @@ function wageWar(sim, a, d, A, D, causes) {
 
   const warId = chronicle.record({ year: sim.year, type: 'war', actors: [a.id, d.id], cells: [a.capital, d.capital],
     causes, people: [...leaders[a.id], ...leaders[d.id]].map(x => x.id),
-    data: { attacker: a.id, winner: w.id, losses, cellsTaken, fallen: fallen.map(x => x.id),
+    data: { attacker: a.id, winner: w.id, losses, cellsTaken, fallen: fallen.map(x => x.id), allies: allies.map(x => x.id),
             leaders: { [a.id]: leaders[a.id].map(x => x.id), [d.id]: leaders[d.id].map(x => x.id) } } });
   for (const x of fallen) killIndividual(sim, x, 'battle');
 
@@ -1806,94 +2103,7 @@ function annex(sim, w, l, warId) {
   endSociety(sim, l, 'conquered', [w]);
 }
 
-return { militaryStrength, conflictPhase, wageWar, annex };
-})();
-
-// ---- src/travel.js
-const __src_travel_js = (() => {
-/**
- * Travel: where a society can get to.
- *
- * By land, people walk from cell to neighbouring land cell — so a strait or a lake stops them.
- * By sea, a society that knows Boats can hop across a couple of ocean cells; one that knows
- * Sailing can cross open water and reach islands and other continents.
- */
-const { BIOMES, neighbors } = __src_world_js;
-
-/** How many ocean cells a society can cross */
-function seaRange(s) {
-  const k = s.knowledge;
-  if (k.sailing && !k.sailing.suppressed) return 7;
-  if (k.boats && !k.boats.suppressed) return 2;
-  return 0;
-}
-
-/**
- * Land cells reachable from a society's territory.
- * @returns {Map<number, {steps:number, bySea:boolean}>} cell id → how it is reached
- *   (cells reachable both ways are marked as by land)
- */
-function reachable(world, s, landSteps, { sea = true } = {}) {
-  const out = new Map();
-  const home = s.territory.map(id => world.cells[id]);
-
-  // Over land: breadth-first through habitable land cells
-  let frontier = home;
-  const seen = new Set(s.territory);
-  for (let step = 1; step <= landSteps && frontier.length; step++) {
-    const next = [];
-    for (const c of frontier) {
-      for (const n of neighbors(world, c)) {
-        if (seen.has(n.id) || !BIOMES[n.biome].habitable) continue;
-        seen.add(n.id);
-        out.set(n.id, { steps: step, bySea: false });
-        next.push(n);
-      }
-    }
-    frontier = next;
-  }
-
-  // Over sea: from the society's coast, through ocean cells, landing on any shore
-  const range = sea ? seaRange(s) : 0;
-  if (range > 0) {
-    let waves = [];
-    const wet = new Set();
-    for (const c of home) {
-      if (!c.coastal) continue;
-      for (const n of neighbors(world, c)) if (n.biome === 'ocean' && !wet.has(n.id)) { wet.add(n.id); waves.push(n); }
-    }
-    for (let step = 1; step <= range && waves.length; step++) {
-      const next = [];
-      for (const w of waves) {
-        for (const n of neighbors(world, w)) {
-          if (n.biome === 'ocean') {
-            if (!wet.has(n.id)) { wet.add(n.id); next.push(n); }
-          } else if (BIOMES[n.biome].habitable && !seen.has(n.id) && !out.has(n.id)) {
-            out.set(n.id, { steps: step, bySea: true });
-          }
-        }
-      }
-      waves = next;
-    }
-  }
-  return out;
-}
-
-/**
- * Societies a society can reach by sea (for trade and contact). Land neighbours are handled
- * separately by relations.neighborSocieties.
- */
-function seaNeighbors(sim, s) {
-  if (seaRange(s) === 0) return [];
-  const ids = new Set();
-  for (const [id, how] of reachable(sim.world, s, 0)) {
-    const owner = sim.world.cells[id].ownerId;
-    if (how.bySea && owner !== null && owner !== s.id) ids.add(owner);
-  }
-  return [...ids].map(id => sim.societies.find(x => x.id === id)).filter(x => x && !x.extinct);
-}
-
-return { seaRange, reachable, seaNeighbors };
+return { conflictPhase, wageWar, annex };
 })();
 
 // ---- src/growth.js
@@ -2266,7 +2476,7 @@ const BASE = {
   extinction: 3, usurpation: 3, new_order: 3, collapse: 3,
   split: 2, war: 2, discovery: 2, contact: 2, conversion: 2, dynasty_founded: 2,
   succession_crisis: 2, martyrdom: 2, refuge: 2, famine: 2,
-  voyage: 2, trade_route: 2,
+  voyage: 2, trade_route: 2, alliance: 2, alliance_broken: 2,
   migration: 1, expansion: 1, knowledge_lost: 1, disaster: 1, ruler_death: 1, learned: 1,
   prophet_death: 1, cultural_shift: 1,
 };
@@ -2289,6 +2499,7 @@ function importance(e, firstInWorld = false) {
     case 'war':        if (sum(e.data.losses) < 60) v = 1; break;
     case 'ruler_death': if (e.data.reign >= 40 || e.data.cause === 'battle') v = 2; break;
     case 'prophet_death': if (e.data.followers >= 3) v = 2; break;
+    case 'alliance_broken': if (e.data.reason === 'lapsed') v = 1; break;
     // An outbreak is major when it grows into a pandemic; an arrival is notable when it kills a fifth or more
     case 'epidemic':   v = (e.data.totalDeaths || 0) >= 3000 ? 3 : (e.data.totalDeaths || 0) >= 500 ? 2 : 1; break;
     case 'plague':     v = e.data.minor ? 0 : e.data.share >= 0.2 ? 2 : 1; break;
@@ -2300,12 +2511,18 @@ function importance(e, firstInWorld = false) {
 function annotateImportance(chronicle) {
   const discovered = new Set();
   const routes = new Set(); // landmass pairs already linked by trade
+  const coalitions = new Map(); // threat id → year of the first alliance against it
   for (const e of chronicle.events) {
     let first = false;
     if (e.type === 'discovery') { first = !discovered.has(e.data.tag); discovered.add(e.data.tag); }
     if (e.type === 'trade_route') { const k = e.data.landmasses.join('-'); first = !routes.has(k); routes.add(k); }
     if (e.type === 'discovery' && first) e.data.firstInWorld = true;
     e.importance = importance(e, first);
+    // A coalition forms as many pacts; only the first against a threat (per decade) is notable
+    if (e.type === 'alliance' && e.data.against) {
+      const since = coalitions.get(e.data.against);
+      if (since !== undefined && e.year - since < 10) e.importance = 1; else coalitions.set(e.data.against, e.year);
+    }
   }
 }
 
@@ -2365,7 +2582,8 @@ const NARRATE = {
     const led = id => (e.data.leaders?.[id]?.length ? ` (led by ${listNames(e.data.leaders[id].map(x.p))})` : '');
     const f = e.data.fallen || [];
     const fallen = f.length ? ` ${listNames(f.map(x.p))} ${f.length === 1 ? 'falls' : 'fall'} in battle.` : '';
-    return `The ${n(a)}${led(a)} attack the ${n(d)}${led(d)}; ` +
+    const aided = e.data.allies?.length ? `, aided by the ${listNames(e.data.allies.map(n))}` : '';
+    return `The ${n(a)}${led(a)} attack the ${n(d)}${led(d)}${aided}; ` +
       (e.data.winner === a ? `the ${n(a)} win` + (e.data.cellsTaken ? ` and take ${e.data.cellsTaken} cell(s)` : '')
                            : 'the attack is repelled') + `. About ${deaths} die.` + fallen;
   },
@@ -2382,6 +2600,17 @@ const NARRATE = {
   dissolution:    (e, n, x) => `The ${n(e.actors[0])} fall apart` +
                                (e.people.length ? ` in a revolt led by ${x.p(e.people[0])}` : '') +
                                `; their people join the ${listNames(e.actors.slice(1).map(n))}.`,
+  alliance:       (e, n) => `The ${n(e.actors[0])} and the ${n(e.actors[1])} swear an alliance` +
+                            (e.data.against ? ` against the ${n(e.data.against)}.` : ' of friendship.'),
+  alliance_broken: (e, n) => {
+    const [a, b] = e.actors, years = e.data.years;
+    switch (e.data.reason) {
+      case 'abandoned': return `Abandoned in war, the alliance of the ${n(a)} and the ${n(b)} breaks after ${years} years.`;
+      case 'ambition':  return `An ambitious ruler casts aside the ${years}-year alliance of the ${n(a)} and the ${n(b)}.`;
+      case 'lapsed':    return `With the danger past, the alliance of the ${n(a)} and the ${n(b)} lapses after ${years} years.`;
+      default:          return `Distrust ends the ${years}-year alliance of the ${n(a)} and the ${n(b)}.`;
+    }
+  },
   collapse:       (e, n) => `The ${e.data.wasEmpire ? 'empire' : 'realm'} of the ${n(e.actors[0])} falls apart into ${e.data.pieces} states: ` +
                             `the ${listNames(e.actors.slice(1).map(n))} go their own way.`,
   refuge:         (e, n) => `The ${n(e.actors[0])} lose their home and wander as refugees to (${e.data.to}).`,
@@ -2833,6 +3062,7 @@ return { tradePhase, isTradable };
 // ---- src/sim.js
 const __src_sim_js = (() => {
 /** The simulation state and the yearly loop that connects all systems */
+const { diplomacyPhase } = __src_diplomacy_js;
 const { diseasePhase } = __src_disease_js;
 const { ordersPhase } = __src_orders_js;
 const { orderOf } = __src_orderTypes_js;
@@ -3005,6 +3235,7 @@ function step(sim, years) {
     diseasePhase(sim);
     individualsPhase(sim);
     ordersPhase(sim);
+    diplomacyPhase(sim);
     conflictPhase(sim);
     for (const s of sim.societies) checkExtinction(sim, s);
 
@@ -3012,7 +3243,7 @@ function step(sim, years) {
     for (const rel of Object.values(sim.relations)) {
       rel.kinship *= 0.997;
       for (const k of Object.keys(rel.grievance)) rel.grievance[k] *= 0.99;
-      rel.trust += (0.4 - rel.trust) * 0.01;
+      rel.trust += (0.4 - rel.trust) * 0.003; // trust slowly returns to neutral unless renewed
     }
   }
 }
@@ -3076,6 +3307,7 @@ const { personById } = __src_individuals_js;
 const { annotateImportance } = __src_importance_js;
 const { ORDERS } = __src_orderTypes_js;
 const { rulerTitle } = __src_orderTypes_js;
+const { alliesOf } = __src_relations_js;
 
 /* ---------- constants ---------- */
 
@@ -3150,7 +3382,8 @@ function snapshot(sim) {
       sick: s.epidemic ? s.epidemic.id : 0, load: s.health.load, immunity: s.health.immunity });
   }
   const trade = (sim.trade || []).map(t => [t.a, t.b, t.bySea]);
-  return { year: sim.year, owners, soc, trade };
+  const alliances = (sim.alliances || []).filter(x => x.ended === null).map(x => [x.a, x.b, x.againstId]);
+  return { year: sim.year, owners, soc, trade, alliances };
 }
 
 async function run(seed, years, continents = 2) {
@@ -3229,7 +3462,7 @@ function drawMap() {
       const o = owners[c.id];
       if (o < 0) continue;
       if (state.mode === 'political') ctx.fillStyle = socColor(o, 0.58);
-      else if (state.mode === 'trade') ctx.fillStyle = socColor(o, 0.28);
+      else if (state.mode === 'trade' || state.mode === 'alliances') ctx.fillStyle = socColor(o, 0.28);
       else if (state.mode === 'government') {
         // Colour by form of government; faded when its legitimacy is low
         const g = soc.get(o);
@@ -3322,6 +3555,27 @@ function drawMap() {
     ctx.setLineDash([]);
   }
 
+  // Alliances: gold links between allies; red rings mark the threats they formed against
+  if (state.mode === 'alliances') {
+    const centre = id => { const c = cells[soc.get(id).capital]; return [c.x * CELL + CELL / 2, c.y * CELL + CELL / 2]; };
+    const threats = new Set();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255, 214, 90, 0.95)';
+    ctx.lineWidth = 2.5;
+    for (const [a, b, against] of snap.alliances) {
+      if (!soc.has(a) || !soc.has(b)) continue;
+      if (against !== null && soc.has(against)) threats.add(against);
+      const [x1, y1] = centre(a), [x2, y2] = centre(b);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(190, 30, 30, 0.95)';
+    ctx.lineWidth = 3;
+    for (const id of threats) {
+      const [x, y] = centre(id);
+      ctx.beginPath(); ctx.arc(x, y, CELL * 0.8, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+
   // Capitals and names of the largest societies
   const top = [...soc.entries()].sort((a, b) => b[1].pop - a[1].pop).slice(0, 10);
   ctx.font = `600 ${Math.round(CELL * 0.72)}px "Iowan Old Style", Palatino, Georgia, serif`;
@@ -3406,6 +3660,11 @@ function renderLegend() {
     el.innerHTML = Object.entries(ORDERS).filter(([k]) => counts[k]).map(([k, o]) =>
       `<span><i style="background:rgb(${o.colour.join(',')})"></i>${o.label} (${counts[k]})</span>`).join('') +
       '<span>Faded colour = low legitimacy.</span>';
+  } else if (state.mode === 'alliances') {
+    const n = snapAt(state.t).alliances.length;
+    el.innerHTML = `<span><i style="background:rgb(255,214,90)"></i>Alliance (${n})</span>` +
+      '<span><i style="background:rgb(190,30,30)"></i>Threat they formed against</span>' +
+      '<span>Allies never fight each other and may come to each other\'s aid.</span>';
   } else if (state.mode === 'trade') {
     const t = snapAt(state.t).trade;
     el.innerHTML = `<span><i style="background:rgba(40,30,20,0.75)"></i>Land trade (${t.filter(x => !x.at(2)).length})</span>` +
@@ -3492,6 +3751,7 @@ function showSociety(id) {
       <dt>Government</dt><dd>${ORDERS[now.order].label} since ${now.orderSince} · legitimacy ${Math.round(now.legitimacy * 100)}%</dd>
       <dt>Faith</dt><dd>${faithName(now.faithId)}</dd>
       <dt>Trade partners</dt><dd>${now.tradePartners}</dd>
+      <dt>Allies</dt><dd>${snap.alliances.filter(x => x[0] === id || x[1] === id).map(x => linkSoc(x[0] === id ? x[1] : x[0])).join(', ') || 'none'}</dd>
       <dt>Health</dt><dd>disease load ${Math.round(now.load * 100)}% · immunity ${Math.round(now.immunity * 100)}%` +
         `${now.sick ? ` · <b>suffering ${esc(state.sim.epidemics[now.sick - 1].name)}</b>` : ''}</dd>
       ${ruler ? `<dt>${esc(rulerTitle(now.order, ruler.sex).replace(/^./, c => c.toUpperCase()))}</dt><dd>${linkPer(ruler.id)}</dd>` : ''}
