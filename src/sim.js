@@ -1,4 +1,5 @@
 /** The simulation state and the yearly loop that connects all systems */
+import { diseasePhase } from './disease.js';
 import { ordersPhase } from './orders.js';
 import { orderOf } from './orderTypes.js';
 import { tradePhase } from './trade.js';
@@ -167,6 +168,7 @@ export function step(sim, years) {
     }
 
     tradePhase(sim);
+    diseasePhase(sim);
     individualsPhase(sim);
     ordersPhase(sim);
     conflictPhase(sim);

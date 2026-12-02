@@ -96,7 +96,7 @@ export function neighborSocieties(sim, s) {
 /** Recent famines, wars and disasters, as causes that explain a crisis */
 export function recentTroubles(sim, s, years = 20) {
   const out = [];
-  for (const type of ['famine', 'war', 'disaster', 'succession_crisis']) {
+  for (const type of ['famine', 'war', 'disaster', 'succession_crisis', 'plague', 'epidemic']) {
     const e = sim.chronicle.lastOf(type, s.id, sim.year - years);
     if (e) out.push({ kind: 'event', key: type, eventId: e.id });
   }
@@ -150,6 +150,7 @@ export function spawnChild(sim, parent, { cellId, frac, weight = () => 1, relati
     child.knowledge[tagId] = { ...k, source: tagId === 'foraging' ? k.source : 'inherited', fromId: parent.id };
   }
   child.faithId = parent.faithId;
+  child.health = { load: parent.health.load, immunity: parent.health.immunity, seen: [...parent.health.seen] };
   sim.societies.push(child);
   setRelation(sim, parent.id, child.id, {
     kinship: relation.kinship, trust: relation.trust, origin: relation.origin, since: sim.year,
@@ -163,7 +164,8 @@ export function checkExtinction(sim, s) {
   if (s.extinct || totalPopulation(s) >= 8) return;
   const troubles = recentTroubles(sim, s, 30);
   const disaster = sim.chronicle.lastOf('disaster', s.id, sim.year - 3);
+  const plague = s.epidemic || sim.chronicle.lastOf('plague', s.id, sim.year - 10) || sim.chronicle.lastOf('epidemic', s.id, sim.year - 10);
   sim.chronicle.record({ year: sim.year, type: 'extinction', actors: [s.id],
     causes: troubles.length ? troubles : [{ kind: 'condition', key: 'too_few_people' }] });
-  endSociety(sim, s, disaster ? 'disaster' : 'died_out');
+  endSociety(sim, s, plague ? 'epidemic' : disaster ? 'disaster' : 'died_out');
 }

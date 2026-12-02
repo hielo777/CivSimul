@@ -29,7 +29,7 @@ node tools/balance.js --seeds 100 --years 1500 --continents 1
 node tools/balance.js --json > runs.json          # raw numbers per run
 ```
 
-This runs many seeds in parallel and prints the mean, median and range of wars, conquests, secessions and famines per century, society lifespans, empire sizes, when key skills first appear, when the second continent is reached, and how societies end, plus a wars-by-century curve. `TARGETS` at the top of `tools/balance.js` says what a healthy history looks like; metrics outside it are flagged. Use it to check any tuning change against many worlds instead of one.
+This runs many seeds in parallel and prints the mean, median and range of wars, conquests, secessions and famines per century, society lifespans, empire sizes, when key skills first appear, when the second continent is reached, and how societies end, governments, epidemics and collapses, plus a wars-by-century curve and the same curve per 10 living societies (how warlike the world is, apart from how crowded). `TARGETS` at the top of `tools/balance.js` says what a healthy history looks like; metrics outside it are flagged. Use it to check any tuning change against many worlds instead of one.
 
 **In the terminal:**
 
@@ -50,6 +50,7 @@ The same seed always gives the same history.
 | `src/world.js` | World generation: elevation, rivers, climate, biomes, resources, hazards |
 | `src/tech.js` | Tech tags: prerequisites, environmental gates, effects (see *Skills* below) |
 | `src/travel.js` | Where a society can reach: over land, and over sea with boats or ships |
+| `src/disease.js` | Disease load, immunity, epidemics and how they spread |
 | `src/trade.js` | Trade between neighbours: food security, trust, spreading skills, access to resources |
 | `src/society.js` | Societies, names and languages, carrying capacity, land use, demography |
 | `src/chronicle.js` | The history log; events with linked causes |
@@ -57,7 +58,7 @@ The same seed always gives the same history.
 | `src/relations.js` | Kinship, trust and grievances; moving people; how a society ends |
 | `src/growth.js` | Splitting (nomads) and expansion (settled societies) |
 | `src/disasters.js` | Droughts, floods, storms, earthquakes, volcanoes |
-| `src/unrest.js` | Happiness, secession, dissolution |
+| `src/unrest.js` | Happiness, secession, dissolution, collapse of great realms |
 | `src/conflict.js` | Contact, war, conquest |
 | `src/individuals.js` | Notable people, dynasties, faiths |
 | `src/orderTypes.js` | Forms of government and their effects (pure data) |
@@ -127,11 +128,19 @@ Every society has a form of government, its **order**:
 
 Each order has a **legitimacy** (0–1). It starts high, wears away with age, falls with famine, defeat, unhappiness and succession crises, and rises with victories, prosperity, charismatic rulers and each new reign. Young, legitimate orders are confident and expansive; discredited ones invite unrest, secession, revolution and coups. Exact effects are in the `ORDERS` table.
 
+## Epidemics (`src/disease.js`)
+
+Every society has a **disease load**, which grows with farming, herding, crowding and trade, and an **immunity**, built over generations of living with that load and by surviving epidemics. Outbreaks start where the load is high. Each epidemic carries the strength of the society it came from and spreads along land borders and trade routes, by sea too. How deadly it is depends on the gap between its strength and the immunity of the people it reaches. A people that has never lived with such diseases ("virgin soil") can lose a fifth to a third of its population, while one that has lived with them loses little. Survivors gain some immunity. Epidemics rarely end a society outright; they weaken it, making it easier to conquer, more likely to fall apart, and liable to lose skills it no longer has the people to keep. Arrivals that kill under 3% are kept in the data but not told as history.
+
+## Collapse of great realms
+
+An old (60+ years), large (25+ cells) empire or kingdom whose legitimacy has fallen below 0.25 may fall apart all at once. It splits into 2–4 contiguous successor states, each under a ruler of its own, while the capital's region carries on as a chastened rump.
+
 ## The yearly loop (`src/sim.js`)
 
 1. Land recovers; disasters roll.
 2. For each society: capacity and pressure, births and deaths, famine, discovery, loss of skills, settling, migration, expansion or splitting, happiness and unrest.
-3. Trade between neighbours, by land and by sea.
-4. Notable individuals: ageing and death, succession, new prophets, trendsetters and rebels, spread of faiths. Then governments: legitimacy drifts, and orders may change.
+3. Trade between neighbours, by land and by sea. Then epidemics: outbreaks, deaths, spread along borders and trade routes.
+4. Notable individuals: ageing and death, succession, new prophets, trendsetters and rebels, spread of faiths. Then governments: legitimacy drifts, great realms may collapse, and orders may change.
 5. Contact and war between neighbours. Wars start from grudges, real hunger, ambition, martial culture and faith, held back by kinship, trust, war weariness and a 10–25-year truce after each war.
 6. Relations fade: kinship over generations, grudges over decades.

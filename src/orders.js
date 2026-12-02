@@ -18,6 +18,7 @@ import { ORDERS, newOrder, adjustLegitimacy } from './orderTypes.js';
 import { createIndividual, currentRuler, endDynasty, enthrone, killIndividual, livingWith } from './individuals.js';
 import { recentTroubles } from './relations.js';
 import { totalPopulation } from './society.js';
+import { collapse } from './unrest.js';
 
 const MIN_AGE = 20; // an order lasts at least this long before it can be replaced
 
@@ -39,6 +40,16 @@ export function ordersPhase(sim) {
     if (s.happiness < 0.3) drift -= 0.004;
     if (ruler) drift += (ruler.traits.charisma - 0.5) * 0.004;
     adjustLegitimacy(s, drift);
+
+    // An old, overstretched, discredited great realm may fall apart all at once
+    const age = sim.year - s.order.since;
+    if (s.territory.length >= 25 && s.order.legitimacy < 0.25 && age >= 60 && ['empire', 'monarchy'].includes(s.order.type) &&
+        sim.rng() < 0.04) {
+      const causes = [{ kind: 'condition', key: 'low_legitimacy', value: +s.order.legitimacy.toFixed(2) },
+                      { kind: 'condition', key: 'overextension', value: s.territory.length },
+                      { kind: 'condition', key: 'old_order', value: age }, ...recentTroubles(sim, s)];
+      if (collapse(sim, s, causes)) continue;
+    }
 
     if (totalPopulation(s) >= 200 && sim.year - s.order.since >= MIN_AGE) tryChange(sim, s, ruler);
   }

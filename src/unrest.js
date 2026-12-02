@@ -5,7 +5,7 @@ import { dist, neighbors } from './world.js';
 import { territoryCells, totalPopulation } from './society.js';
 import { endSociety, getRelation, grievanceOf, learnFrom, movePeople, recentTroubles, spawnChild, treeKinship } from './relations.js';
 import { trySplit } from './growth.js';
-import { enthrone, livingWith } from './individuals.js';
+import { createIndividual, enthrone, livingWith } from './individuals.js';
 
 /** @param {number} mood  extra from leadership and faith (individuals.leadershipMood) */
 export function updateHappiness(s, mood = 0) {
@@ -116,4 +116,67 @@ export function dissolve(sim, s, causes, people = []) {
     cells: [...s.territory], causes, data: { joined } });
   endSociety(sim, s, 'dissolved', picks.map(p => p.o));
   return true;
+}
+
+/**
+ * The fall of a great realm: an old, overstretched, discredited empire or kingdom breaks into
+ * 2–4 successor states at once. The capital's region remains as a rump state; each other region
+ * becomes a new kingdom under a ruler of its own.
+ */
+export function collapse(sim, s, causes) {
+  const { world, rng, chronicle } = sim;
+  const cells = territoryCells(s, world);
+  const pieces = Math.min(2 + Math.floor(rng() * 3), Math.floor(cells.length / 6)); // each piece at least ~6 cells
+  if (pieces < 2) return null;
+  const own = new Set(s.territory);
+
+  // Regions: grow from seed cells over the realm's own land; each new seed is the cell farthest from all others
+  const grow = seeds => {
+    const region = new Map(seeds.map((id, i) => [id, { seed: i, d: 0 }]));
+    const queue = [...seeds];
+    for (let i = 0; i < queue.length; i++) {
+      const here = region.get(queue[i]);
+      for (const n of neighbors(world, world.cells[queue[i]])) {
+        if (own.has(n.id) && !region.has(n.id)) { region.set(n.id, { seed: here.seed, d: here.d + 1 }); queue.push(n.id); }
+      }
+    }
+    return region;
+  };
+  const seeds = [s.capital];
+  while (seeds.length < pieces) {
+    const region = grow(seeds);
+    const far = [...region.entries()].sort((a, b) => b[1].d - a[1].d)[0];
+    if (!far || far[1].d < 2) break;
+    seeds.push(far[0]);
+  }
+  if (seeds.length < 2) return null;
+  const region = grow(seeds);
+  const groups = seeds.map(() => []);
+  for (const c of cells) groups[region.get(c.id)?.seed ?? 0].push(c); // cut-off enclaves stay with the rump
+
+  const wasEmpire = s.order.type === 'empire';
+  const successors = [];
+  let left = 1;
+  for (let i = 1; i < seeds.length; i++) {
+    const share = groups[i].length / cells.length;
+    const child = spawnChild(sim, s, { cellId: seeds[i], frac: share / left,
+      relation: { kinship: 0.8, trust: 0.25, grievance: 0.3, origin: 'secession' } });
+    left -= share;
+    child.lifestyle = 'settled';
+    child.territory = groups[i].map(c => c.id);
+    groups[i].forEach(c => (c.ownerId = child.id));
+    // Each successor is a kingdom from the start, under a local strongman or a provincial governor
+    const founder = livingWith(sim, child, 'general') || createIndividual(sim, child, 'ruler', { age: 30 + Math.floor(rng() * 20) });
+    enthrone(sim, child, founder, { newDynasty: true });
+    child.order = newOrder('monarchy', sim.year, 0.75);
+    child.happiness = 0.55;
+    successors.push(child);
+  }
+  s.territory = groups[0].map(c => c.id);
+  s.order = newOrder(wasEmpire ? 'monarchy' : s.order.type, sim.year, 0.45); // the rump carries on, chastened
+  s.stats.shock *= 0.5;
+  s.happiness = Math.min(1, s.happiness + 0.1);
+  chronicle.record({ year: sim.year, type: 'collapse', actors: [s.id, ...successors.map(c => c.id)],
+    cells: cells.map(c => c.id), causes, data: { pieces: seeds.length, wasEmpire, cells: cells.length } });
+  return successors;
 }

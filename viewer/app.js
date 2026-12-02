@@ -17,7 +17,7 @@ const BIOME_LABELS = { grassland: 'Grassland', forest: 'Forest', steppe: 'Steppe
   wetland: 'Wetland', mountain: 'Mountain', tundra: 'Tundra', ocean: 'Ocean' };
 const ROLE_LABELS = { ruler: 'Ruler', chief: 'Chief', prophet: 'Prophet', inventor: 'Inventor', general: 'General',
   martyr: 'Martyr', trendsetter: 'Trendsetter', rebel: 'Rebel', statesman: 'Statesman' };
-const FATES = { conquered: 'conquered', dissolved: 'dissolved', disaster: 'destroyed by disaster', died_out: 'died out' };
+const FATES = { conquered: 'conquered', dissolved: 'dissolved', disaster: 'destroyed by disaster', epidemic: 'wiped out by plague', died_out: 'died out' };
 const SNAP_EVERY = 5;
 const CELL = 18; // canvas pixels per cell (before device-pixel scaling)
 
@@ -58,7 +58,11 @@ const linkPer = id => {
   return p ? `<a class="per" data-per="${id}">${esc(fullName(p))}</a>` : '?';
 };
 const faithName = id => (id ? `<span class="faith">${esc(faith(id).name)}</span>` : 'ancestral beliefs');
-const narrate = e => (NARRATE[e.type] ? NARRATE[e.type](e, linkSoc, { p: linkPer, f: faithName }) : e.type);
+const epidemicName = (id, cap) => {
+  const s = state.sim.epidemics[id - 1].name;
+  return `<span class="faith">${esc(cap ? s[0].toUpperCase() + s.slice(1) : s)}</span>`;
+};
+const narrate = e => (NARRATE[e.type] ? NARRATE[e.type](e, linkSoc, { p: linkPer, f: faithName, e: epidemicName }) : e.type);
 const linkEv = (e, text) => `<a class="ev" data-ev="${e.id}">${text}</a>`;
 const causeText = c => esc(c.key.replace(/_/g, ' '));
 
@@ -72,7 +76,8 @@ function snapshot(sim) {
     if (s.extinct) continue;
     soc.set(s.id, { pop: Math.round(totalPopulation(s)), cells: s.territory.length, capital: s.capital,
       faithId: s.faithId, rulerId: s.rulerId, happiness: s.happiness, lifestyle: s.lifestyle,
-      tradePartners: s.stats.tradePartners || 0, order: s.order.type, orderSince: s.order.since, legitimacy: s.order.legitimacy });
+      tradePartners: s.stats.tradePartners || 0, order: s.order.type, orderSince: s.order.since, legitimacy: s.order.legitimacy,
+      sick: s.epidemic ? s.epidemic.id : 0, load: s.health.load, immunity: s.health.immunity });
   }
   const trade = (sim.trade || []).map(t => [t.a, t.b, t.bySea]);
   return { year: sim.year, owners, soc, trade };
@@ -166,6 +171,24 @@ function drawMap() {
       }
       ctx.fillRect(c.x * CELL, c.y * CELL, CELL, CELL);
     }
+  }
+
+  // Societies in the grip of an epidemic: red hatching
+  if (state.mode !== 'terrain') {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(170, 20, 20, 0.75)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (const c of cells) {
+      const o = owners[c.id];
+      if (o < 0 || !soc.get(o)?.sick) continue;
+      for (let k = -CELL; k < CELL; k += 6) {
+        ctx.moveTo(c.x * CELL + Math.max(0, k), c.y * CELL + Math.max(0, -k));
+        ctx.lineTo(c.x * CELL + Math.min(CELL, k + CELL), c.y * CELL + Math.min(CELL, CELL - k));
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Borders between societies
@@ -319,7 +342,7 @@ function renderLegend() {
       `<span><i style="background:rgb(255,236,170)"></i>Sea trade (${t.filter(x => x.at(2)).length})</span>` +
       '<span>Trade spreads skills, builds trust and adds food security.</span>';
   } else {
-    el.innerHTML = '<span>Colours are societies; black dots are capitals. Click a society to follow it.</span>';
+    el.innerHTML = '<span>Colours are societies; black dots are capitals; red hatching = epidemic. Click a society to follow it.</span>';
   }
 }
 
@@ -399,6 +422,8 @@ function showSociety(id) {
       <dt>Government</dt><dd>${ORDERS[now.order].label} since ${now.orderSince} · legitimacy ${Math.round(now.legitimacy * 100)}%</dd>
       <dt>Faith</dt><dd>${faithName(now.faithId)}</dd>
       <dt>Trade partners</dt><dd>${now.tradePartners}</dd>
+      <dt>Health</dt><dd>disease load ${Math.round(now.load * 100)}% · immunity ${Math.round(now.immunity * 100)}%` +
+        `${now.sick ? ` · <b>suffering ${esc(state.sim.epidemics[now.sick - 1].name)}</b>` : ''}</dd>
       ${ruler ? `<dt>${esc(rulerTitle(now.order, ruler.sex).replace(/^./, c => c.toUpperCase()))}</dt><dd>${linkPer(ruler.id)}</dd>` : ''}
     </dl>`;
   }

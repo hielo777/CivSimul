@@ -871,7 +871,7 @@ function canDiscover(society, world, tagId, sim = null) {
  * @property {{syllables:string[]}} language   drifts a little at every split; source of names
  * @property {boolean} extinct          true once the society has ended, for any reason
  * @property {number|null} endedYear
- * @property {'died_out'|'conquered'|'disaster'|'dissolved'|null} fate
+ * @property {'died_out'|'conquered'|'disaster'|'epidemic'|'dissolved'|null} fate
  * @property {number[]} successorIds     societies that absorbed its people
  * @property {'nomadic'|'settled'} lifestyle
  * @property {number[]} territory       cell ids
@@ -930,6 +930,8 @@ function createSociety({ id, name = null, year, cellId, population = 60, parentI
     extinct: false,
     rulerId: null,       // current ruler (an Individual id), settled societies only
     order: newOrder('band', year, 0.8), // form of government; see orderTypes.js
+    health: { load: 0.05, immunity: 0.05, seen: [] }, // disease load and immunity, see disease.js
+    epidemic: null,      // the epidemic raging here now, if any
     lastDynastyId: null,
     faithId: null,       // null = ancestral folk beliefs
     endedYear: null,
@@ -1183,7 +1185,7 @@ function neighborSocieties(sim, s) {
 /** Recent famines, wars and disasters, as causes that explain a crisis */
 function recentTroubles(sim, s, years = 20) {
   const out = [];
-  for (const type of ['famine', 'war', 'disaster', 'succession_crisis']) {
+  for (const type of ['famine', 'war', 'disaster', 'succession_crisis', 'plague', 'epidemic']) {
     const e = sim.chronicle.lastOf(type, s.id, sim.year - years);
     if (e) out.push({ kind: 'event', key: type, eventId: e.id });
   }
@@ -1237,6 +1239,7 @@ function spawnChild(sim, parent, { cellId, frac, weight = () => 1, relation }) {
     child.knowledge[tagId] = { ...k, source: tagId === 'foraging' ? k.source : 'inherited', fromId: parent.id };
   }
   child.faithId = parent.faithId;
+  child.health = { load: parent.health.load, immunity: parent.health.immunity, seen: [...parent.health.seen] };
   sim.societies.push(child);
   setRelation(sim, parent.id, child.id, {
     kinship: relation.kinship, trust: relation.trust, origin: relation.origin, since: sim.year,
@@ -1250,9 +1253,10 @@ function checkExtinction(sim, s) {
   if (s.extinct || totalPopulation(s) >= 8) return;
   const troubles = recentTroubles(sim, s, 30);
   const disaster = sim.chronicle.lastOf('disaster', s.id, sim.year - 3);
+  const plague = s.epidemic || sim.chronicle.lastOf('plague', s.id, sim.year - 10) || sim.chronicle.lastOf('epidemic', s.id, sim.year - 10);
   sim.chronicle.record({ year: sim.year, type: 'extinction', actors: [s.id],
     causes: troubles.length ? troubles : [{ kind: 'condition', key: 'too_few_people' }] });
-  endSociety(sim, s, disaster ? 'disaster' : 'died_out');
+  endSociety(sim, s, plague ? 'epidemic' : disaster ? 'disaster' : 'died_out');
 }
 
 return { relKey, getRelation, setRelation, grievanceOf, addGrievance, isAncestorOrSelf, treeKinship, killFraction, movePeople, learnFrom, neighborSocieties, recentTroubles, endSociety, uniqueName, spawnChild, checkExtinction };
@@ -2105,10 +2109,153 @@ function loseCell(sim, s, cell, causeEventId) {
 return { DISASTERS, rollDisasters, applyDisaster, loseCell };
 })();
 
+// ---- src/disease.js
+const __src_disease_js = (() => {
+/**
+ * Epidemics.
+ *
+ * Every society has a disease load and an immunity (both 0–1):
+ *   - load grows with farming, herding (animals pass diseases to people), crowding and trade
+ *   - immunity is built by exposure: living with a heavy load for generations, and surviving epidemics
+ *
+ * Outbreaks start where the load is high. An epidemic carries the strength of the society it came
+ * from and travels along land borders and trade routes (sea routes included). How deadly it is to
+ * each new society depends on the gap between the epidemic's strength and that society's immunity:
+ * a people that has never lived with such diseases — "virgin soil", like the Americas after 1492 —
+ * can lose a third of its population, while one that has lived with them loses little.
+ */
+const { AGE_BANDS } = __src_config_js;
+const { byId, clamp01, randInt } = __src_util_js;
+const { makeName, totalPopulation } = __src_society_js;
+const { neighborSocieties } = __src_relations_js;
+const { adjustLegitimacy } = __src_orderTypes_js;
+
+/**
+ * @typedef {Object} Epidemic
+ * @property {number} id
+ * @property {string} name        e.g. 'the Ashri fever'
+ * @property {number} originId    society where it broke out
+ * @property {number} year
+ * @property {number} strength    0–1, from the origin's disease load
+ * @property {number[]} reached   societies it has reached
+ * @property {number} deaths
+ */
+
+const KINDS = ['fever', 'plague', 'pox', 'sickness', 'flux', 'sweat'];
+const SPREAD = 0.08;    // yearly chance to pass to each contact (before insularity)
+const MINOR = 0.03;     // an arrival that kills less than this share is kept in the data but not told as history
+const DURATION = [3, 7]; // years an epidemic rages in one society
+
+/** Disease load and immunity drift each year */
+function updateHealth(s, world) {
+  const h = s.health;
+  const k = s.knowledge;
+  const crowding = Math.min(1, totalPopulation(s) / Math.max(1, s.territory.length) / 400);
+  const target = clamp01((k.agriculture ? 0.25 : 0) + (k.animalHusbandry ? 0.3 : 0) + crowding * 0.3 +
+                         Math.min(0.15, (s.stats.tradePartners || 0) * 0.03));
+  h.load += (target - h.load) * 0.01;
+  // Generations of living with diseases build resistance toward (most of) the load
+  h.immunity += (h.load * 0.85 - h.immunity) * 0.004;
+}
+
+/** Deaths from one year of an epidemic, falling hardest on children and the old */
+function sicken(s, rate) {
+  let killed = 0;
+  for (const sex of ['female', 'male']) {
+    for (let i = 0; i < AGE_BANDS; i++) {
+      const r = Math.min(0.9, rate * (i < 2 ? 1.4 : i > 11 ? 1.8 : 1));
+      const k = s.cohorts[sex][i] * r;
+      s.cohorts[sex][i] -= k;
+      killed += k;
+    }
+  }
+  return killed;
+}
+
+/** Bring an epidemic to a society (from `sourceId`, or null where it broke out) */
+function infect(sim, s, epi, sourceId) {
+  const gap = epi.strength - s.health.immunity;
+  const lethality = clamp01(epi.strength * 0.35 * clamp01(gap + 0.25)); // share of people it will kill
+  const years = randInt(sim.rng, DURATION);
+  s.epidemic = { id: epi.id, yearsLeft: years, rate: 1 - Math.pow(1 - lethality, 1 / years), deaths: 0 };
+  epi.reached.push(s.id);
+  s.health.seen.push(epi.id);
+  if (s.health.seen.length > 20) s.health.seen.shift();
+  s.epidemic.eventId = sim.chronicle.record({
+    year: sim.year, type: sourceId === null ? 'epidemic' : 'plague', actors: sourceId === null ? [s.id] : [s.id, sourceId],
+    cells: [s.capital],
+    causes: sourceId === null
+      ? [{ kind: 'condition', key: 'disease_load', value: +s.health.load.toFixed(2) }]
+      : [{ kind: 'event', key: 'epidemic', eventId: epi.eventId }, { kind: 'condition', key: gap > 0.3 ? 'no_immunity' : 'contact' }],
+    data: { epidemicId: epi.id, deaths: 0, share: 0, gap: +gap.toFixed(2) },
+  });
+}
+
+function diseasePhase(sim) {
+  const { rng, chronicle } = sim;
+  sim.epidemics ||= [];
+  const active = sim.societies.filter(s => !s.extinct);
+  const trade = new Map();
+  for (const t of sim.trade || []) {
+    (trade.get(t.a) || trade.set(t.a, []).get(t.a)).push(t.b);
+    (trade.get(t.b) || trade.set(t.b, []).get(t.b)).push(t.a);
+  }
+
+  for (const s of active) updateHealth(s, sim.world);
+
+  // New outbreaks where disease load is high
+  for (const s of active) {
+    if (s.epidemic || totalPopulation(s) < 300) continue;
+    if (rng() >= 0.0008 * s.health.load ** 2) continue;
+    const epi = { id: sim.epidemics.length + 1, originId: s.id, year: sim.year, strength: clamp01(s.health.load + rng() * 0.15),
+                  name: `the ${makeName(s.language, rng)} ${KINDS[Math.floor(rng() * KINDS.length)]}`, reached: [], deaths: 0 };
+    sim.epidemics.push(epi);
+    infect(sim, s, epi, null);
+    epi.eventId = s.epidemic.eventId;
+  }
+
+  // Raging epidemics kill, then spread to neighbours and trade partners
+  for (const s of active) {
+    const e = s.epidemic;
+    if (!e) continue;
+    const epi = sim.epidemics[e.id - 1];
+    const before = totalPopulation(s);
+    const killed = sicken(s, e.rate);
+    e.deaths += killed;
+    epi.deaths += killed;
+    const origin = chronicle.get(epi.eventId);
+    origin.data.totalDeaths = Math.round(epi.deaths);
+    origin.data.societies = epi.reached.length;
+    s.stats.shock += Math.min(0.3, (killed / Math.max(1, before)) * 3);
+    adjustLegitimacy(s, -(killed / Math.max(1, before)) * 0.8);
+    const ev = chronicle.get(e.eventId);
+    ev.data.deaths = Math.round(e.deaths);
+    ev.data.share = +(e.deaths / (totalPopulation(s) + e.deaths)).toFixed(2);
+
+    const contacts = new Set([...neighborSocieties(sim, s).map(x => x.id), ...(trade.get(s.id) || [])]);
+    for (const id of contacts) {
+      const t = byId(sim, id);
+      if (!t || t.extinct || t.epidemic || t.health.seen.includes(e.id)) continue;
+      if (rng() < SPREAD * (1 - t.traits.insular * 0.5)) infect(sim, t, epi, s.id);
+    }
+
+    if (--e.yearsLeft <= 0) {
+      // Survivors are somewhat hardened against diseases this strong
+      if (epi.strength > s.health.immunity) s.health.immunity += 0.15 * (epi.strength - s.health.immunity);
+      if (ev.data.share < MINOR) ev.data.minor = true;
+      s.epidemic = null;
+    }
+  }
+}
+
+return { diseasePhase };
+})();
+
 // ---- src/importance.js
 const __src_importance_js = (() => {
 /**
- * How much an event matters to the story, so a reader can follow the big picture:
+ * How much an event matters to the story, so a reader can follow the big picture
+ * (0 = kept in the data but not told, e.g. an epidemic that passed almost unnoticed):
  *   3 = major (empires fall, faiths are born, firsts in the world)
  *   2 = notable (wars, splits, crises)
  *   1 = minor (small disasters, routine deaths, border growth)
@@ -2116,7 +2263,7 @@ const __src_importance_js = (() => {
 
 const BASE = {
   founding: 3, settlement: 3, conquest: 3, faith_founded: 3, secession: 3, dissolution: 3,
-  extinction: 3, usurpation: 3, new_order: 3,
+  extinction: 3, usurpation: 3, new_order: 3, collapse: 3,
   split: 2, war: 2, discovery: 2, contact: 2, conversion: 2, dynasty_founded: 2,
   succession_crisis: 2, martyrdom: 2, refuge: 2, famine: 2,
   voyage: 2, trade_route: 2,
@@ -2142,6 +2289,9 @@ function importance(e, firstInWorld = false) {
     case 'war':        if (sum(e.data.losses) < 60) v = 1; break;
     case 'ruler_death': if (e.data.reign >= 40 || e.data.cause === 'battle') v = 2; break;
     case 'prophet_death': if (e.data.followers >= 3) v = 2; break;
+    // An outbreak is major when it grows into a pandemic; an arrival is notable when it kills a fifth or more
+    case 'epidemic':   v = (e.data.totalDeaths || 0) >= 3000 ? 3 : (e.data.totalDeaths || 0) >= 500 ? 2 : 1; break;
+    case 'plague':     v = e.data.minor ? 0 : e.data.share >= 0.2 ? 2 : 1; break;
   }
   return v;
 }
@@ -2171,9 +2321,19 @@ const { DISASTERS } = __src_disasters_js;
 
 /**
  * Turn an event into a readable line. Each society could later get its own biased version.
- * Every narrator gets (event, n, x): n(id) names a society; x.p(id) names a person, x.f(id) a faith.
+ * Every narrator gets (event, n, x): n(id) names a society; x.p(id) names a person, x.f(id) a faith,
+ * x.e(id, capitalise) an epidemic.
  * Narration happens when the history is read, so people carry the epithets they earned later.
  */
+/** "; about 1,200 die (a third of the people)." — deaths of an epidemic in one society */
+function deathText(e) {
+  const d = e.data.deaths, sh = e.data.share;
+  if (!d) return '.';
+  const part = sh >= 0.45 ? 'half the people' : sh >= 0.28 ? 'a third of the people' : sh >= 0.18 ? 'a fifth of the people'
+             : sh >= 0.09 ? 'one in ten' : null;
+  return `; about ${d.toLocaleString('en-US')} die${part ? ` (${part})` : ''}.`;
+}
+
 const NARRATE = {
   founding:       (e, n) => `${n(e.actors[0])} appear as a band of ${e.data.population} nomads.`,
   discovery:      (e, n, x) => e.data.inventor
@@ -2222,7 +2382,13 @@ const NARRATE = {
   dissolution:    (e, n, x) => `The ${n(e.actors[0])} fall apart` +
                                (e.people.length ? ` in a revolt led by ${x.p(e.people[0])}` : '') +
                                `; their people join the ${listNames(e.actors.slice(1).map(n))}.`,
+  collapse:       (e, n) => `The ${e.data.wasEmpire ? 'empire' : 'realm'} of the ${n(e.actors[0])} falls apart into ${e.data.pieces} states: ` +
+                            `the ${listNames(e.actors.slice(1).map(n))} go their own way.`,
   refuge:         (e, n) => `The ${n(e.actors[0])} lose their home and wander as refugees to (${e.data.to}).`,
+  epidemic:       (e, n, x) => `${x.e(e.data.epidemicId, true)} breaks out among the ${n(e.actors[0])}` + deathText(e).slice(0, -1) +
+                               ((e.data.societies || 0) > 1 ? `; it will reach ${e.data.societies} societies and kill about ${e.data.totalDeaths.toLocaleString('en-US')} in all.` : '.'),
+  plague:         (e, n, x) => `${x.e(e.data.epidemicId, true)} reaches the ${n(e.actors[0])} from the ${n(e.actors[1])}` +
+                               (e.data.gap > 0.3 ? ', who have no defence against it' : '') + deathText(e),
 
   // --- Notable individuals
   dynasty_founded:   (e, n, x) => `${x.p(e.people[0])} becomes the first ruler of the ${n(e.actors[0])}, founding the ${e.data.house}.`,
@@ -2259,6 +2425,194 @@ const NARRATE = {
 return { NARRATE };
 })();
 
+// ---- src/unrest.js
+const __src_unrest_js = (() => {
+/** Happiness, unrest, secession and dissolution */
+const { orderOf, newOrder, adjustLegitimacy } = __src_orderTypes_js;
+const { clamp01 } = __src_util_js;
+const { dist, neighbors } = __src_world_js;
+const { territoryCells, totalPopulation } = __src_society_js;
+const { endSociety, getRelation, grievanceOf, learnFrom, movePeople, recentTroubles, spawnChild, treeKinship } = __src_relations_js;
+const { trySplit } = __src_growth_js;
+const { createIndividual, enthrone, livingWith } = __src_individuals_js;
+
+/** @param {number} mood  extra from leadership and faith (individuals.leadershipMood) */
+function updateHappiness(s, mood = 0) {
+  const hunger = Math.max(0, s.stats.pressure - 1) * 1.5;
+  // Large states are harder to hold together: a slow pull, not a cliff
+  // Writing (records, administration) lets a state hold twice as much land before it strains
+  const admin = s.knowledge.writing ? 0.5 : 1;
+  const overextension = s.lifestyle === 'settled'
+    ? Math.min(0.25, Math.max(0, s.territory.length - 10) * 0.008 * admin * orderOf(s).admin) : 0;
+  const crowding = Math.max(0, Math.log10(Math.max(totalPopulation(s), 1)) - 3) * 0.08;
+  const target = clamp01(0.8 - hunger - s.stats.shock - overextension - crowding + (s.traits.egalitarian - 0.5) * 0.1 + mood);
+  s.happiness += (target - s.happiness) * 0.15;
+  s.stats.shock *= 0.85;
+}
+
+/**
+ * Low happiness can break a society apart:
+ *  - a large settled society loses its far provinces (secession)
+ *  - a small one falls apart and its people join neighbours (dissolution)
+ *  - otherwise a faction leaves (split for internal conflict)
+ */
+function handleUnrest(sim, s) {
+  // A rebel makes unrest more likely to boil over, and leads whatever follows
+  const rebel = livingWith(sim, s, 'rebel');
+  // A discredited government makes unrest far more likely to boil over
+  const L = s.order?.legitimacy ?? 0.5;
+  const fragile = L < 0.3 ? 1 + (0.3 - L) * 3 : 1;
+  if (s.happiness >= 0.3 || sim.rng() > (rebel ? 0.1 : 0.06) * fragile) return;
+  const causes = [{ kind: 'condition', key: 'unrest', value: +s.happiness.toFixed(2) }];
+  if (rebel) causes.push({ kind: 'condition', key: 'rebellion' });
+  if (L < 0.3) causes.push({ kind: 'condition', key: 'low_legitimacy', value: +L.toFixed(2) });
+  const people = rebel ? [rebel.id] : [];
+  if (s.stats.pressure > 1) causes.push({ kind: 'condition', key: 'hunger' });
+  if (s.lifestyle === 'settled' && s.territory.length > 8) causes.push({ kind: 'condition', key: 'overextension' });
+  causes.push(...recentTroubles(sim, s));
+
+  let child = null;
+  if (s.lifestyle === 'settled' && s.territory.length >= 4) child = secede(sim, s, causes, people);
+  else if (totalPopulation(s) < 400 && dissolve(sim, s, causes, people)) return;
+  else child = trySplit(sim, s, 'internal_conflict', causes.slice(1), people);
+  // The rebel goes with the breakaway and leads it
+  if (rebel && child) {
+    rebel.societyId = child.id;
+    if (child.lifestyle === 'settled') {
+      enthrone(sim, child, rebel, { newDynasty: true });
+      if (child.order.type !== 'republic') child.order = newOrder('monarchy', sim.year, 0.8);
+    }
+    else rebel.role = 'chief';
+  }
+  s.happiness = Math.min(1, s.happiness + 0.15); // tension released
+}
+
+/** The provinces farthest from the capital break away as a new society */
+function secede(sim, s, causes, people = []) {
+  const { world, rng, chronicle } = sim;
+  const capital = world.cells[s.capital];
+  const cells = territoryCells(s, world);
+  const n = Math.max(1, Math.floor(cells.length * (0.3 + rng() * 0.2)));
+  const seed = cells.reduce((a, b) => (dist(b, capital) > dist(a, capital) ? b : a));
+  // Grow a connected block from the far seed, never taking the capital
+  const owned = new Set(s.territory);
+  const taken = [seed];
+  const takenIds = new Set([seed.id]);
+  for (let i = 0; i < taken.length && taken.length < n; i++) {
+    for (const nb of neighbors(world, taken[i])) {
+      if (taken.length >= n) break;
+      if (owned.has(nb.id) && !takenIds.has(nb.id) && nb.id !== s.capital) { taken.push(nb); takenIds.add(nb.id); }
+    }
+  }
+  const child = spawnChild(sim, s, { cellId: seed.id, frac: taken.length / cells.length,
+    relation: { kinship: 0.8, trust: 0.2, grievance: 0.5, origin: 'secession' } });
+  child.lifestyle = 'settled';
+  // Republican ideas travel with the breakaway; otherwise it starts as a chiefdom under its leader
+  child.order = newOrder(s.order?.type === 'republic' ? 'republic' : 'chiefdom', sim.year, 0.8);
+  adjustLegitimacy(s, -0.1);
+  child.territory = taken.map(c => c.id);
+  taken.forEach(c => (c.ownerId = child.id));
+  s.territory = s.territory.filter(id => !takenIds.has(id));
+  child.happiness = 0.55;
+  s.stats.shock *= 0.5;
+  chronicle.record({ year: sim.year, type: 'secession', actors: [s.id, child.id], cells: [...takenIds], causes, people,
+    data: { cells: taken.length, people: Math.round(totalPopulation(child)) } });
+  return child;
+}
+
+/** A small society falls apart; its people join nearby societies, preferring kin and friends */
+function dissolve(sim, s, causes, people = []) {
+  const { world, chronicle } = sim;
+  const home = world.cells[s.capital];
+  const nearby = sim.societies.filter(o => !o.extinct && o.id !== s.id &&
+    o.territory.some(id => dist(world.cells[id], home) <= 4));
+  if (!nearby.length) return false;
+  const appeal = o => {
+    const r = getRelation(sim, s.id, o.id);
+    return Math.max(0.05, 0.2 + (r ? r.kinship + r.trust - grievanceOf(r, s.id) : treeKinship(sim, s, o)));
+  };
+  const picks = nearby.map(o => ({ o, w: appeal(o) })).sort((a, b) => b.w - a.w).slice(0, 3);
+  const total = picks.reduce((a, p) => a + p.w, 0);
+  const joined = {};
+  let left = 1;
+  for (const { o, w } of picks) {
+    const share = (w / total) * 0.85; // ~15 % scatter or die in the chaos
+    joined[o.id] = Math.round(movePeople(s, o, share / left));
+    left -= share;
+    learnFrom(sim, o, s, 0.4);
+  }
+  chronicle.record({ year: sim.year, type: 'dissolution', people, actors: [s.id, ...picks.map(p => p.o.id)],
+    cells: [...s.territory], causes, data: { joined } });
+  endSociety(sim, s, 'dissolved', picks.map(p => p.o));
+  return true;
+}
+
+/**
+ * The fall of a great realm: an old, overstretched, discredited empire or kingdom breaks into
+ * 2–4 successor states at once. The capital's region remains as a rump state; each other region
+ * becomes a new kingdom under a ruler of its own.
+ */
+function collapse(sim, s, causes) {
+  const { world, rng, chronicle } = sim;
+  const cells = territoryCells(s, world);
+  const pieces = Math.min(2 + Math.floor(rng() * 3), Math.floor(cells.length / 6)); // each piece at least ~6 cells
+  if (pieces < 2) return null;
+  const own = new Set(s.territory);
+
+  // Regions: grow from seed cells over the realm's own land; each new seed is the cell farthest from all others
+  const grow = seeds => {
+    const region = new Map(seeds.map((id, i) => [id, { seed: i, d: 0 }]));
+    const queue = [...seeds];
+    for (let i = 0; i < queue.length; i++) {
+      const here = region.get(queue[i]);
+      for (const n of neighbors(world, world.cells[queue[i]])) {
+        if (own.has(n.id) && !region.has(n.id)) { region.set(n.id, { seed: here.seed, d: here.d + 1 }); queue.push(n.id); }
+      }
+    }
+    return region;
+  };
+  const seeds = [s.capital];
+  while (seeds.length < pieces) {
+    const region = grow(seeds);
+    const far = [...region.entries()].sort((a, b) => b[1].d - a[1].d)[0];
+    if (!far || far[1].d < 2) break;
+    seeds.push(far[0]);
+  }
+  if (seeds.length < 2) return null;
+  const region = grow(seeds);
+  const groups = seeds.map(() => []);
+  for (const c of cells) groups[region.get(c.id)?.seed ?? 0].push(c); // cut-off enclaves stay with the rump
+
+  const wasEmpire = s.order.type === 'empire';
+  const successors = [];
+  let left = 1;
+  for (let i = 1; i < seeds.length; i++) {
+    const share = groups[i].length / cells.length;
+    const child = spawnChild(sim, s, { cellId: seeds[i], frac: share / left,
+      relation: { kinship: 0.8, trust: 0.25, grievance: 0.3, origin: 'secession' } });
+    left -= share;
+    child.lifestyle = 'settled';
+    child.territory = groups[i].map(c => c.id);
+    groups[i].forEach(c => (c.ownerId = child.id));
+    // Each successor is a kingdom from the start, under a local strongman or a provincial governor
+    const founder = livingWith(sim, child, 'general') || createIndividual(sim, child, 'ruler', { age: 30 + Math.floor(rng() * 20) });
+    enthrone(sim, child, founder, { newDynasty: true });
+    child.order = newOrder('monarchy', sim.year, 0.75);
+    child.happiness = 0.55;
+    successors.push(child);
+  }
+  s.territory = groups[0].map(c => c.id);
+  s.order = newOrder(wasEmpire ? 'monarchy' : s.order.type, sim.year, 0.45); // the rump carries on, chastened
+  s.stats.shock *= 0.5;
+  s.happiness = Math.min(1, s.happiness + 0.1);
+  chronicle.record({ year: sim.year, type: 'collapse', actors: [s.id, ...successors.map(c => c.id)],
+    cells: cells.map(c => c.id), causes, data: { pieces: seeds.length, wasEmpire, cells: cells.length } });
+  return successors;
+}
+
+return { updateHappiness, handleUnrest, secede, dissolve, collapse };
+})();
+
 // ---- src/orders.js
 const __src_orders_js = (() => {
 /**
@@ -2281,6 +2635,7 @@ const { ORDERS, newOrder, adjustLegitimacy } = __src_orderTypes_js;
 const { createIndividual, currentRuler, endDynasty, enthrone, killIndividual, livingWith } = __src_individuals_js;
 const { recentTroubles } = __src_relations_js;
 const { totalPopulation } = __src_society_js;
+const { collapse } = __src_unrest_js;
 
 const MIN_AGE = 20; // an order lasts at least this long before it can be replaced
 
@@ -2302,6 +2657,16 @@ function ordersPhase(sim) {
     if (s.happiness < 0.3) drift -= 0.004;
     if (ruler) drift += (ruler.traits.charisma - 0.5) * 0.004;
     adjustLegitimacy(s, drift);
+
+    // An old, overstretched, discredited great realm may fall apart all at once
+    const age = sim.year - s.order.since;
+    if (s.territory.length >= 25 && s.order.legitimacy < 0.25 && age >= 60 && ['empire', 'monarchy'].includes(s.order.type) &&
+        sim.rng() < 0.04) {
+      const causes = [{ kind: 'condition', key: 'low_legitimacy', value: +s.order.legitimacy.toFixed(2) },
+                      { kind: 'condition', key: 'overextension', value: s.territory.length },
+                      { kind: 'condition', key: 'old_order', value: age }, ...recentTroubles(sim, s)];
+      if (collapse(sim, s, causes)) continue;
+    }
 
     if (totalPopulation(s) >= 200 && sim.year - s.order.since >= MIN_AGE) tryChange(sim, s, ruler);
   }
@@ -2465,134 +2830,10 @@ const isTradable = tagId => !!TECH[tagId].tradable;
 return { tradePhase, isTradable };
 })();
 
-// ---- src/unrest.js
-const __src_unrest_js = (() => {
-/** Happiness, unrest, secession and dissolution */
-const { orderOf, newOrder, adjustLegitimacy } = __src_orderTypes_js;
-const { clamp01 } = __src_util_js;
-const { dist, neighbors } = __src_world_js;
-const { territoryCells, totalPopulation } = __src_society_js;
-const { endSociety, getRelation, grievanceOf, learnFrom, movePeople, recentTroubles, spawnChild, treeKinship } = __src_relations_js;
-const { trySplit } = __src_growth_js;
-const { enthrone, livingWith } = __src_individuals_js;
-
-/** @param {number} mood  extra from leadership and faith (individuals.leadershipMood) */
-function updateHappiness(s, mood = 0) {
-  const hunger = Math.max(0, s.stats.pressure - 1) * 1.5;
-  // Large states are harder to hold together: a slow pull, not a cliff
-  // Writing (records, administration) lets a state hold twice as much land before it strains
-  const admin = s.knowledge.writing ? 0.5 : 1;
-  const overextension = s.lifestyle === 'settled'
-    ? Math.min(0.25, Math.max(0, s.territory.length - 10) * 0.008 * admin * orderOf(s).admin) : 0;
-  const crowding = Math.max(0, Math.log10(Math.max(totalPopulation(s), 1)) - 3) * 0.08;
-  const target = clamp01(0.8 - hunger - s.stats.shock - overextension - crowding + (s.traits.egalitarian - 0.5) * 0.1 + mood);
-  s.happiness += (target - s.happiness) * 0.15;
-  s.stats.shock *= 0.85;
-}
-
-/**
- * Low happiness can break a society apart:
- *  - a large settled society loses its far provinces (secession)
- *  - a small one falls apart and its people join neighbours (dissolution)
- *  - otherwise a faction leaves (split for internal conflict)
- */
-function handleUnrest(sim, s) {
-  // A rebel makes unrest more likely to boil over, and leads whatever follows
-  const rebel = livingWith(sim, s, 'rebel');
-  // A discredited government makes unrest far more likely to boil over
-  const L = s.order?.legitimacy ?? 0.5;
-  const fragile = L < 0.3 ? 1 + (0.3 - L) * 3 : 1;
-  if (s.happiness >= 0.3 || sim.rng() > (rebel ? 0.1 : 0.06) * fragile) return;
-  const causes = [{ kind: 'condition', key: 'unrest', value: +s.happiness.toFixed(2) }];
-  if (rebel) causes.push({ kind: 'condition', key: 'rebellion' });
-  if (L < 0.3) causes.push({ kind: 'condition', key: 'low_legitimacy', value: +L.toFixed(2) });
-  const people = rebel ? [rebel.id] : [];
-  if (s.stats.pressure > 1) causes.push({ kind: 'condition', key: 'hunger' });
-  if (s.lifestyle === 'settled' && s.territory.length > 8) causes.push({ kind: 'condition', key: 'overextension' });
-  causes.push(...recentTroubles(sim, s));
-
-  let child = null;
-  if (s.lifestyle === 'settled' && s.territory.length >= 4) child = secede(sim, s, causes, people);
-  else if (totalPopulation(s) < 400 && dissolve(sim, s, causes, people)) return;
-  else child = trySplit(sim, s, 'internal_conflict', causes.slice(1), people);
-  // The rebel goes with the breakaway and leads it
-  if (rebel && child) {
-    rebel.societyId = child.id;
-    if (child.lifestyle === 'settled') {
-      enthrone(sim, child, rebel, { newDynasty: true });
-      if (child.order.type !== 'republic') child.order = newOrder('monarchy', sim.year, 0.8);
-    }
-    else rebel.role = 'chief';
-  }
-  s.happiness = Math.min(1, s.happiness + 0.15); // tension released
-}
-
-/** The provinces farthest from the capital break away as a new society */
-function secede(sim, s, causes, people = []) {
-  const { world, rng, chronicle } = sim;
-  const capital = world.cells[s.capital];
-  const cells = territoryCells(s, world);
-  const n = Math.max(1, Math.floor(cells.length * (0.3 + rng() * 0.2)));
-  const seed = cells.reduce((a, b) => (dist(b, capital) > dist(a, capital) ? b : a));
-  // Grow a connected block from the far seed, never taking the capital
-  const owned = new Set(s.territory);
-  const taken = [seed];
-  const takenIds = new Set([seed.id]);
-  for (let i = 0; i < taken.length && taken.length < n; i++) {
-    for (const nb of neighbors(world, taken[i])) {
-      if (taken.length >= n) break;
-      if (owned.has(nb.id) && !takenIds.has(nb.id) && nb.id !== s.capital) { taken.push(nb); takenIds.add(nb.id); }
-    }
-  }
-  const child = spawnChild(sim, s, { cellId: seed.id, frac: taken.length / cells.length,
-    relation: { kinship: 0.8, trust: 0.2, grievance: 0.5, origin: 'secession' } });
-  child.lifestyle = 'settled';
-  // Republican ideas travel with the breakaway; otherwise it starts as a chiefdom under its leader
-  child.order = newOrder(s.order?.type === 'republic' ? 'republic' : 'chiefdom', sim.year, 0.8);
-  adjustLegitimacy(s, -0.1);
-  child.territory = taken.map(c => c.id);
-  taken.forEach(c => (c.ownerId = child.id));
-  s.territory = s.territory.filter(id => !takenIds.has(id));
-  child.happiness = 0.55;
-  s.stats.shock *= 0.5;
-  chronicle.record({ year: sim.year, type: 'secession', actors: [s.id, child.id], cells: [...takenIds], causes, people,
-    data: { cells: taken.length, people: Math.round(totalPopulation(child)) } });
-  return child;
-}
-
-/** A small society falls apart; its people join nearby societies, preferring kin and friends */
-function dissolve(sim, s, causes, people = []) {
-  const { world, chronicle } = sim;
-  const home = world.cells[s.capital];
-  const nearby = sim.societies.filter(o => !o.extinct && o.id !== s.id &&
-    o.territory.some(id => dist(world.cells[id], home) <= 4));
-  if (!nearby.length) return false;
-  const appeal = o => {
-    const r = getRelation(sim, s.id, o.id);
-    return Math.max(0.05, 0.2 + (r ? r.kinship + r.trust - grievanceOf(r, s.id) : treeKinship(sim, s, o)));
-  };
-  const picks = nearby.map(o => ({ o, w: appeal(o) })).sort((a, b) => b.w - a.w).slice(0, 3);
-  const total = picks.reduce((a, p) => a + p.w, 0);
-  const joined = {};
-  let left = 1;
-  for (const { o, w } of picks) {
-    const share = (w / total) * 0.85; // ~15 % scatter or die in the chaos
-    joined[o.id] = Math.round(movePeople(s, o, share / left));
-    left -= share;
-    learnFrom(sim, o, s, 0.4);
-  }
-  chronicle.record({ year: sim.year, type: 'dissolution', people, actors: [s.id, ...picks.map(p => p.o.id)],
-    cells: [...s.territory], causes, data: { joined } });
-  endSociety(sim, s, 'dissolved', picks.map(p => p.o));
-  return true;
-}
-
-return { updateHappiness, handleUnrest, secede, dissolve };
-})();
-
 // ---- src/sim.js
 const __src_sim_js = (() => {
 /** The simulation state and the yearly loop that connects all systems */
+const { diseasePhase } = __src_disease_js;
 const { ordersPhase } = __src_orders_js;
 const { orderOf } = __src_orderTypes_js;
 const { tradePhase } = __src_trade_js;
@@ -2761,6 +3002,7 @@ function step(sim, years) {
     }
 
     tradePhase(sim);
+    diseasePhase(sim);
     individualsPhase(sim);
     ordersPhase(sim);
     conflictPhase(sim);
@@ -2845,7 +3087,7 @@ const BIOME_LABELS = { grassland: 'Grassland', forest: 'Forest', steppe: 'Steppe
   wetland: 'Wetland', mountain: 'Mountain', tundra: 'Tundra', ocean: 'Ocean' };
 const ROLE_LABELS = { ruler: 'Ruler', chief: 'Chief', prophet: 'Prophet', inventor: 'Inventor', general: 'General',
   martyr: 'Martyr', trendsetter: 'Trendsetter', rebel: 'Rebel', statesman: 'Statesman' };
-const FATES = { conquered: 'conquered', dissolved: 'dissolved', disaster: 'destroyed by disaster', died_out: 'died out' };
+const FATES = { conquered: 'conquered', dissolved: 'dissolved', disaster: 'destroyed by disaster', epidemic: 'wiped out by plague', died_out: 'died out' };
 const SNAP_EVERY = 5;
 const CELL = 18; // canvas pixels per cell (before device-pixel scaling)
 
@@ -2886,7 +3128,11 @@ const linkPer = id => {
   return p ? `<a class="per" data-per="${id}">${esc(fullName(p))}</a>` : '?';
 };
 const faithName = id => (id ? `<span class="faith">${esc(faith(id).name)}</span>` : 'ancestral beliefs');
-const narrate = e => (NARRATE[e.type] ? NARRATE[e.type](e, linkSoc, { p: linkPer, f: faithName }) : e.type);
+const epidemicName = (id, cap) => {
+  const s = state.sim.epidemics[id - 1].name;
+  return `<span class="faith">${esc(cap ? s[0].toUpperCase() + s.slice(1) : s)}</span>`;
+};
+const narrate = e => (NARRATE[e.type] ? NARRATE[e.type](e, linkSoc, { p: linkPer, f: faithName, e: epidemicName }) : e.type);
 const linkEv = (e, text) => `<a class="ev" data-ev="${e.id}">${text}</a>`;
 const causeText = c => esc(c.key.replace(/_/g, ' '));
 
@@ -2900,7 +3146,8 @@ function snapshot(sim) {
     if (s.extinct) continue;
     soc.set(s.id, { pop: Math.round(totalPopulation(s)), cells: s.territory.length, capital: s.capital,
       faithId: s.faithId, rulerId: s.rulerId, happiness: s.happiness, lifestyle: s.lifestyle,
-      tradePartners: s.stats.tradePartners || 0, order: s.order.type, orderSince: s.order.since, legitimacy: s.order.legitimacy });
+      tradePartners: s.stats.tradePartners || 0, order: s.order.type, orderSince: s.order.since, legitimacy: s.order.legitimacy,
+      sick: s.epidemic ? s.epidemic.id : 0, load: s.health.load, immunity: s.health.immunity });
   }
   const trade = (sim.trade || []).map(t => [t.a, t.b, t.bySea]);
   return { year: sim.year, owners, soc, trade };
@@ -2994,6 +3241,24 @@ function drawMap() {
       }
       ctx.fillRect(c.x * CELL, c.y * CELL, CELL, CELL);
     }
+  }
+
+  // Societies in the grip of an epidemic: red hatching
+  if (state.mode !== 'terrain') {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(170, 20, 20, 0.75)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (const c of cells) {
+      const o = owners[c.id];
+      if (o < 0 || !soc.get(o)?.sick) continue;
+      for (let k = -CELL; k < CELL; k += 6) {
+        ctx.moveTo(c.x * CELL + Math.max(0, k), c.y * CELL + Math.max(0, -k));
+        ctx.lineTo(c.x * CELL + Math.min(CELL, k + CELL), c.y * CELL + Math.min(CELL, CELL - k));
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Borders between societies
@@ -3147,7 +3412,7 @@ function renderLegend() {
       `<span><i style="background:rgb(255,236,170)"></i>Sea trade (${t.filter(x => x.at(2)).length})</span>` +
       '<span>Trade spreads skills, builds trust and adds food security.</span>';
   } else {
-    el.innerHTML = '<span>Colours are societies; black dots are capitals. Click a society to follow it.</span>';
+    el.innerHTML = '<span>Colours are societies; black dots are capitals; red hatching = epidemic. Click a society to follow it.</span>';
   }
 }
 
@@ -3227,6 +3492,8 @@ function showSociety(id) {
       <dt>Government</dt><dd>${ORDERS[now.order].label} since ${now.orderSince} · legitimacy ${Math.round(now.legitimacy * 100)}%</dd>
       <dt>Faith</dt><dd>${faithName(now.faithId)}</dd>
       <dt>Trade partners</dt><dd>${now.tradePartners}</dd>
+      <dt>Health</dt><dd>disease load ${Math.round(now.load * 100)}% · immunity ${Math.round(now.immunity * 100)}%` +
+        `${now.sick ? ` · <b>suffering ${esc(state.sim.epidemics[now.sick - 1].name)}</b>` : ''}</dd>
       ${ruler ? `<dt>${esc(rulerTitle(now.order, ruler.sex).replace(/^./, c => c.toUpperCase()))}</dt><dd>${linkPer(ruler.id)}</dd>` : ''}
     </dl>`;
   }

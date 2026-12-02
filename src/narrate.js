@@ -5,9 +5,19 @@ import { DISASTERS } from './disasters.js';
 
 /**
  * Turn an event into a readable line. Each society could later get its own biased version.
- * Every narrator gets (event, n, x): n(id) names a society; x.p(id) names a person, x.f(id) a faith.
+ * Every narrator gets (event, n, x): n(id) names a society; x.p(id) names a person, x.f(id) a faith,
+ * x.e(id, capitalise) an epidemic.
  * Narration happens when the history is read, so people carry the epithets they earned later.
  */
+/** "; about 1,200 die (a third of the people)." — deaths of an epidemic in one society */
+function deathText(e) {
+  const d = e.data.deaths, sh = e.data.share;
+  if (!d) return '.';
+  const part = sh >= 0.45 ? 'half the people' : sh >= 0.28 ? 'a third of the people' : sh >= 0.18 ? 'a fifth of the people'
+             : sh >= 0.09 ? 'one in ten' : null;
+  return `; about ${d.toLocaleString('en-US')} die${part ? ` (${part})` : ''}.`;
+}
+
 export const NARRATE = {
   founding:       (e, n) => `${n(e.actors[0])} appear as a band of ${e.data.population} nomads.`,
   discovery:      (e, n, x) => e.data.inventor
@@ -56,7 +66,13 @@ export const NARRATE = {
   dissolution:    (e, n, x) => `The ${n(e.actors[0])} fall apart` +
                                (e.people.length ? ` in a revolt led by ${x.p(e.people[0])}` : '') +
                                `; their people join the ${listNames(e.actors.slice(1).map(n))}.`,
+  collapse:       (e, n) => `The ${e.data.wasEmpire ? 'empire' : 'realm'} of the ${n(e.actors[0])} falls apart into ${e.data.pieces} states: ` +
+                            `the ${listNames(e.actors.slice(1).map(n))} go their own way.`,
   refuge:         (e, n) => `The ${n(e.actors[0])} lose their home and wander as refugees to (${e.data.to}).`,
+  epidemic:       (e, n, x) => `${x.e(e.data.epidemicId, true)} breaks out among the ${n(e.actors[0])}` + deathText(e).slice(0, -1) +
+                               ((e.data.societies || 0) > 1 ? `; it will reach ${e.data.societies} societies and kill about ${e.data.totalDeaths.toLocaleString('en-US')} in all.` : '.'),
+  plague:         (e, n, x) => `${x.e(e.data.epidemicId, true)} reaches the ${n(e.actors[0])} from the ${n(e.actors[1])}` +
+                               (e.data.gap > 0.3 ? ', who have no defence against it' : '') + deathText(e),
 
   // --- Notable individuals
   dynasty_founded:   (e, n, x) => `${x.p(e.people[0])} becomes the first ruler of the ${n(e.actors[0])}, founding the ${e.data.house}.`,

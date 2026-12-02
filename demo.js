@@ -69,8 +69,9 @@ export function demo(seed = 7, years = 600, showTree = false) {
   for (let t = 0; t < years; t += 5) step(sim, 5); // cycles of 5 years
 
   const name = id => byId(sim, id).name;
-  const x = { p: id => fullName(personById(sim, id)), f: id => sim.faiths[id - 1].name };
+  const x = { p: id => fullName(personById(sim, id)), f: id => sim.faiths[id - 1].name, e: (id, cap) => { const s = sim.epidemics[id - 1].name; return cap ? s[0].toUpperCase() + s.slice(1) : s; } };
   for (const e of sim.chronicle.events) {
+    if (e.data?.minor) continue;
     console.log(`Year ${String(e.year).padStart(4)}: ${NARRATE[e.type](e, name, x)}${describeCauses(e)}`);
   }
   summary(sim);

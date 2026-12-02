@@ -29,6 +29,8 @@ export const TARGETS = {
   'Second continent reached (year)':  [200, 700],
   'Succession crises per succession': [0.05, 0.2],
   'Changes of government per century': [1, 6],
+  'Pandemics (3,000+ deaths)': [1, 6],
+  'Collapses of great realms': [1, 8],
 };
 
 /* ---------- one run ---------- */
@@ -41,6 +43,8 @@ async function measure(seed, years, continents) {
   const startLand = sim.world.cells[sim.societies[0].capital].landmass;
   let secondContinent = null;
   let peakShare = 0;
+  const aliveByCentury = [];
+  let aliveSum = 0, samples = 0;
   for (let t = 0; t < years; t += 5) {
     step(sim, 5);
     if (secondContinent === null && continentIds.length > 1 &&
@@ -49,6 +53,8 @@ async function measure(seed, years, continents) {
     }
     const biggest = Math.max(0, ...sim.societies.filter(s => !s.extinct).map(s => s.territory.length));
     peakShare = Math.max(peakShare, biggest / habitable);
+    aliveSum += sim.societies.filter(s => !s.extinct).length; samples++;
+    if (sim.year % 100 === 0) { aliveByCentury.push(aliveSum / samples); aliveSum = 0; samples = 0; }
   }
 
   const ev = sim.chronicle.events;
@@ -87,9 +93,14 @@ async function measure(seed, years, continents) {
     'Second continent reached (year)': secondContinent,
     'Succession crises per succession': successions > 0 ? count('succession_crisis') / successions : null,
     'Changes of government per century': (count('new_order') + count('usurpation')) / centuries,
+    'Epidemics': sim.epidemics?.length || 0,
+    'Pandemics (3,000+ deaths)': (sim.epidemics || []).filter(e => e.deaths >= 3000).length,
+    'Worst epidemic, share of world killed': Math.max(0, ...(sim.epidemics || []).map(e => e.deaths)) / Math.max(1, alive.reduce((a, s) => a + totalPopulation(s), 0)),
+    'Collapses of great realms': count('collapse'),
     'Average legitimacy at end': settled.length ? settled.reduce((a, s) => a + s.order.legitimacy, 0) / settled.length : null,
     'Average age of governments (years)': settled.length ? settled.reduce((a, s) => a + sim.year - s.order.since, 0) / settled.length : null,
     fates,
+    aliveByCentury,
     governments: alive.reduce((g, s) => ({ ...g, [s.order.type]: (g[s.order.type] || 0) + 1 }), {}),
     changes: ev.filter(e => e.type === 'new_order' || e.type === 'usurpation')
       .reduce((g, e) => { const k = e.type === 'usurpation' ? 'military (coup)' : e.data.to; return { ...g, [k]: (g[k] || 0) + 1 }; }, {}),
@@ -148,7 +159,7 @@ async function main() {
 
   console.log(`\nCiv Simul balance report — ${runs.length} seeds (${o.from}–${o.from + runs.length - 1}), ` +
     `${o.years} years, continents: ${o.continents}  [${((Date.now() - t0) / 1000).toFixed(0)} s on ${nWorkers} cores]\n`);
-  const keys = Object.keys(runs[0]).filter(k => !['seed', 'fates', 'warsByCentury', 'governments', 'changes'].includes(k));
+  const keys = Object.keys(runs[0]).filter(k => !['seed', 'fates', 'warsByCentury', 'aliveByCentury', 'governments', 'changes'].includes(k));
   const width = Math.max(...keys.map(k => k.length));
   console.log(`${'Metric'.padEnd(width)}   ${'mean'.padStart(7)} ${'median'.padStart(7)} ${'min'.padStart(7)} ${'max'.padStart(7)}   target`);
   const flags = [];
@@ -183,6 +194,12 @@ async function main() {
   const peak = Math.max(...mean, 1);
   console.log(`Wars by century (mean): ${mean.map(m => bars[Math.min(7, Math.floor((m / peak) * 7.99))]).join('')}  ` +
     `${mean.map(m => Math.round(m)).join(' ')}`);
+  // Wars per 10 living societies: how warlike the world is, separate from how crowded it is
+  const rate = Array.from({ length: centuries }, (_, i) =>
+    runs.reduce((a, r) => a + r.warsByCentury[i] / Math.max(1, r.aliveByCentury[i]) * 10, 0) / runs.length);
+  const peakRate = Math.max(...rate, 1);
+  console.log(`Wars per 10 societies:  ${rate.map(m => bars[Math.min(7, Math.floor((m / peakRate) * 7.99))]).join('')}  ` +
+    `${rate.map(m => m.toFixed(0)).join(' ')}`);
 
   console.log(flags.length ? `\nOutside target:\n${flags.map(f => `  • ${f}`).join('\n')}` : '\nAll metrics within target.');
 }

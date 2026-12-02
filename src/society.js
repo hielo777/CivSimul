@@ -35,7 +35,7 @@ export function canDiscover(society, world, tagId, sim = null) {
  * @property {{syllables:string[]}} language   drifts a little at every split; source of names
  * @property {boolean} extinct          true once the society has ended, for any reason
  * @property {number|null} endedYear
- * @property {'died_out'|'conquered'|'disaster'|'dissolved'|null} fate
+ * @property {'died_out'|'conquered'|'disaster'|'epidemic'|'dissolved'|null} fate
  * @property {number[]} successorIds     societies that absorbed its people
  * @property {'nomadic'|'settled'} lifestyle
  * @property {number[]} territory       cell ids
@@ -94,6 +94,8 @@ export function createSociety({ id, name = null, year, cellId, population = 60, 
     extinct: false,
     rulerId: null,       // current ruler (an Individual id), settled societies only
     order: newOrder('band', year, 0.8), // form of government; see orderTypes.js
+    health: { load: 0.05, immunity: 0.05, seen: [] }, // disease load and immunity, see disease.js
+    epidemic: null,      // the epidemic raging here now, if any
     lastDynastyId: null,
     faithId: null,       // null = ancestral folk beliefs
     endedYear: null,

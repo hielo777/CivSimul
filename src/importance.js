@@ -1,5 +1,6 @@
 /**
- * How much an event matters to the story, so a reader can follow the big picture:
+ * How much an event matters to the story, so a reader can follow the big picture
+ * (0 = kept in the data but not told, e.g. an epidemic that passed almost unnoticed):
  *   3 = major (empires fall, faiths are born, firsts in the world)
  *   2 = notable (wars, splits, crises)
  *   1 = minor (small disasters, routine deaths, border growth)
@@ -7,7 +8,7 @@
 
 const BASE = {
   founding: 3, settlement: 3, conquest: 3, faith_founded: 3, secession: 3, dissolution: 3,
-  extinction: 3, usurpation: 3, new_order: 3,
+  extinction: 3, usurpation: 3, new_order: 3, collapse: 3,
   split: 2, war: 2, discovery: 2, contact: 2, conversion: 2, dynasty_founded: 2,
   succession_crisis: 2, martyrdom: 2, refuge: 2, famine: 2,
   voyage: 2, trade_route: 2,
@@ -33,6 +34,9 @@ export function importance(e, firstInWorld = false) {
     case 'war':        if (sum(e.data.losses) < 60) v = 1; break;
     case 'ruler_death': if (e.data.reign >= 40 || e.data.cause === 'battle') v = 2; break;
     case 'prophet_death': if (e.data.followers >= 3) v = 2; break;
+    // An outbreak is major when it grows into a pandemic; an arrival is notable when it kills a fifth or more
+    case 'epidemic':   v = (e.data.totalDeaths || 0) >= 3000 ? 3 : (e.data.totalDeaths || 0) >= 500 ? 2 : 1; break;
+    case 'plague':     v = e.data.minor ? 0 : e.data.share >= 0.2 ? 2 : 1; break;
   }
   return v;
 }
