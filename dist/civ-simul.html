@@ -1,0 +1,3398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Civ Simul</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%227%22 fill=%22%23284a7a%22/%3E%3Cpath d=%22M4 6q3-3 6 0t2 4-5 2-3-6z%22 fill=%22%239ebe62%22/%3E%3C/svg%3E">
+  <style>
+/* Civ Simul viewer — an atlas-and-chronicle look: paper, ink, a little red. */
+:root {
+  --paper: #f3ede1;
+  --paper-2: #e9e1d0;
+  --card: #fbf8f1;
+  --ink: #2a251f;
+  --ink-2: #5e554a;
+  --ink-3: #8c8276;
+  --rule: #d6ccb9;
+  --accent: #8e2f1f;
+  --accent-2: #b5543b;
+  --sea: #284a7a;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.45 var(--sans); }
+button, input, select { font: inherit; color: inherit; }
+a { color: inherit; }
+
+/* ---------- header ---------- */
+.top {
+  display: flex; align-items: center; gap: 24px; flex-wrap: wrap;
+  padding: 12px 20px; border-bottom: 1px solid var(--rule); background: var(--paper-2);
+}
+.top h1 { margin: 0; font: 600 22px/1 var(--serif); letter-spacing: 0.02em; }
+.controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.controls label { display: flex; align-items: center; gap: 6px; color: var(--ink-2); }
+.controls input, .controls select, .filters select {
+  background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: 5px 8px;
+}
+.controls input { width: 90px; }
+button {
+  background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: 5px 10px; cursor: pointer;
+}
+button:hover { border-color: var(--ink-3); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.primary:hover { background: var(--accent-2); }
+button:disabled { opacity: 0.5; cursor: default; }
+button.link { border: none; background: none; color: var(--accent); padding: 4px 0; text-decoration: underline; }
+
+.progress { display: flex; align-items: center; gap: 10px; color: var(--ink-2); }
+.progress .bar { width: 160px; height: 6px; background: var(--rule); border-radius: 3px; overflow: hidden; position: relative; }
+.progress .bar::after { content: ""; position: absolute; inset: 0; width: var(--p, 0%); background: var(--accent); }
+
+/* ---------- layout ---------- */
+main { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 0; min-height: calc(100vh - 58px); }
+@media (max-width: 1100px) { main { grid-template-columns: 1fr; } .side { border-left: none; border-top: 1px solid var(--rule); } }
+.map-pane { padding: 16px 20px 24px; min-width: 0; }
+.side { border-left: 1px solid var(--rule); background: var(--card); display: flex; flex-direction: column; max-height: calc(100vh - 58px); position: sticky; top: 0; }
+@media (max-width: 1100px) { .side { max-height: none; position: static; } }
+
+/* ---------- map ---------- */
+.map-tools { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.modes { display: inline-flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.modes button { border: none; border-radius: 0; background: var(--card); padding: 6px 14px; }
+.modes button + button { border-left: 1px solid var(--rule); }
+.modes button.on { background: var(--ink); color: var(--paper); }
+.world-stats { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.map-frame { position: relative; border: 1px solid var(--ink); box-shadow: 0 1px 0 var(--rule), 0 6px 18px rgba(42, 37, 31, 0.12); background: var(--sea); line-height: 0; }
+#map { width: 100%; height: auto; display: block; cursor: crosshair; image-rendering: auto; }
+.tooltip {
+  position: absolute; pointer-events: none; z-index: 2; line-height: 1.35; white-space: nowrap;
+  background: rgba(251, 248, 241, 0.96); border: 1px solid var(--rule); border-radius: 6px; padding: 6px 9px;
+  font-size: 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+.tooltip b { font-family: var(--serif); font-size: 13px; }
+
+.timeline { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.timeline input { flex: 1; accent-color: var(--accent); }
+#play { width: 40px; }
+.year-label { font: 600 16px var(--serif); min-width: 92px; text-align: right; font-variant-numeric: tabular-nums; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; color: var(--ink-2); font-size: 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend i, .swatch { width: 11px; height: 11px; border-radius: 2px; display: inline-block; border: 1px solid rgba(0, 0, 0, 0.25); flex: none; }
+
+.ranking h3, .details h3 { font: 600 13px var(--sans); text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-3); margin: 18px 0 6px; }
+.ranking ol { margin: 0; padding: 0; list-style: none; columns: 2; column-gap: 24px; }
+.ranking li { display: flex; align-items: center; gap: 7px; padding: 3px 0; cursor: pointer; break-inside: avoid; }
+.ranking li:hover .name { text-decoration: underline; }
+.ranking .name { font-family: var(--serif); font-size: 15px; }
+.ranking .num { margin-left: auto; color: var(--ink-3); font-variant-numeric: tabular-nums; font-size: 12px; }
+.ranking li.sel .name { color: var(--accent); font-weight: 600; }
+
+/* ---------- side panel ---------- */
+.tabs { display: flex; border-bottom: 1px solid var(--rule); }
+.tabs button { flex: 1; border: none; border-radius: 0; background: none; padding: 10px; color: var(--ink-3); font-weight: 600; border-bottom: 2px solid transparent; }
+.tabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
+.tab { overflow-y: auto; flex: 1; padding: 12px 16px 24px; }
+.filters { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--rule); margin-bottom: 6px; color: var(--ink-2); }
+.filters label { display: flex; align-items: center; gap: 6px; }
+
+.chronicle { list-style: none; margin: 0; padding: 0; }
+.chronicle li { display: grid; grid-template-columns: 52px 1fr; gap: 8px; padding: 7px 0; border-bottom: 1px dotted var(--rule); cursor: pointer; }
+.chronicle li:hover { background: rgba(142, 47, 31, 0.04); }
+.chronicle li.on { background: rgba(142, 47, 31, 0.08); }
+.chronicle .yr { color: var(--ink-3); font-variant-numeric: tabular-nums; font-size: 12px; padding-top: 2px; }
+.chronicle .txt { font-family: var(--serif); font-size: 15px; line-height: 1.4; }
+.chronicle li.imp3 .yr { color: var(--accent); font-weight: 600; }
+.chronicle li.imp3 .yr::before { content: "◆ "; font-size: 9px; vertical-align: 1px; }
+.chronicle li.imp1 .txt { color: var(--ink-2); font-size: 14px; }
+.chronicle .because { display: block; font: 12px var(--sans); color: var(--ink-3); margin-top: 2px; }
+
+a.soc, a.per, a.ev { text-decoration: none; cursor: pointer; }
+a.soc { border-bottom: 2px solid var(--c, var(--ink-3)); }
+a.per { font-style: italic; border-bottom: 1px dotted var(--ink-3); }
+a.soc:hover, a.per:hover, a.ev:hover { color: var(--accent); }
+.faith { font-style: italic; }
+
+/* ---------- details ---------- */
+.details .hint { color: var(--ink-3); }
+.details h2 { font: 600 24px/1.15 var(--serif); margin: 4px 0 2px; display: flex; align-items: center; gap: 10px; }
+.details h2 .swatch { width: 16px; height: 16px; }
+.details .sub { color: var(--ink-2); margin: 0 0 10px; }
+.details .narr { font: 17px/1.4 var(--serif); margin: 6px 0 12px; }
+.details dl { display: grid; grid-template-columns: 110px 1fr; gap: 4px 12px; margin: 0; }
+.details dt { color: var(--ink-3); }
+.details dd { margin: 0; }
+.details ul { margin: 0; padding-left: 18px; }
+.details ul.events { list-style: none; padding: 0; }
+.details ul.events li { padding: 4px 0; border-bottom: 1px dotted var(--rule); font-family: var(--serif); }
+.details ul.events li .yr { color: var(--ink-3); font: 12px var(--sans); margin-right: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+.chip { background: var(--paper-2); border: 1px solid var(--rule); border-radius: 10px; padding: 1px 8px; font-size: 12px; }
+a.chip:hover { border-color: var(--accent); }
+.tree { list-style: none; padding-left: 0; margin: 0; }
+.tree .tree { padding-left: 16px; border-left: 2px solid var(--rule); margin-left: 6px; }
+.tree li { padding: 4px 0; font-family: var(--serif); }
+.tree li .yr { color: var(--ink-3); font: 12px var(--sans); margin-right: 6px; }
+.bars { display: grid; grid-template-columns: 80px 1fr; gap: 4px 10px; align-items: center; font-size: 12px; color: var(--ink-2); }
+.bars .bar { height: 6px; background: var(--paper-2); border-radius: 3px; overflow: hidden; }
+.bars .bar i { display: block; height: 100%; background: var(--accent-2); }
+.back { margin-bottom: 8px; }
+.details h3 .note { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--ink-3); margin-left: 6px; }
+span.chip[title] { cursor: help; }
+
+</style>
+</head>
+<body>
+  <header class="top">
+    <h1>Civ Simul</h1>
+    <form id="run-form" class="controls">
+      <label>Seed <input id="seed" type="number" min="1" value="42"></label>
+      <button type="button" id="random-seed" title="Random seed">🎲</button>
+      <label>Continents
+        <select id="continents"><option>1</option><option selected>2</option><option>3</option></select>
+      </label>
+      <label>Years
+        <select id="years">
+          <option>500</option><option selected>1000</option><option>1500</option><option>2000</option>
+        </select>
+      </label>
+      <button type="submit" id="run" class="primary">Simulate</button>
+    </form>
+    <div id="progress" class="progress" hidden><div class="bar"></div><span>Simulating…</span></div>
+  </header>
+
+  <main>
+    <section class="map-pane">
+      <div class="map-tools">
+        <div class="modes" role="radiogroup" aria-label="Map mode">
+          <button data-mode="political" class="on">Political</button>
+          <button data-mode="faith">Faiths</button>
+          <button data-mode="trade">Trade</button>
+          <button data-mode="government">Government</button>
+          <button data-mode="terrain">Terrain</button>
+        </div>
+        <div class="world-stats" id="world-stats"></div>
+      </div>
+      <div class="map-frame">
+        <canvas id="map"></canvas>
+        <div id="tooltip" class="tooltip" hidden></div>
+      </div>
+      <div class="timeline">
+        <button id="play" title="Play (space)">▶</button>
+        <input id="year" type="range" min="0" max="1000" step="5" value="1000">
+        <span id="year-label" class="year-label">Year 1000</span>
+      </div>
+      <div class="legend" id="legend"></div>
+      <div class="ranking">
+        <h3>Largest societies</h3>
+        <ol id="ranking"></ol>
+      </div>
+    </section>
+
+    <aside class="side">
+      <nav class="tabs">
+        <button data-tab="chronicle" class="on">Chronicle</button>
+        <button data-tab="details">Details</button>
+      </nav>
+
+      <section id="tab-chronicle" class="tab">
+        <div class="filters">
+          <label>Show
+            <select id="importance">
+              <option value="3" selected>Major events</option>
+              <option value="2">Major + notable</option>
+              <option value="1">Everything</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="only-selected"> Only <span id="selected-name">selected society</span></label>
+        </div>
+        <button id="show-earlier" class="link" hidden>Show earlier events</button>
+        <ol id="chronicle" class="chronicle"></ol>
+      </section>
+
+      <section id="tab-details" class="tab" hidden>
+        <div id="details" class="details">
+          <p class="hint">Click a society on the map, or any name or event in the chronicle.</p>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <script type="module">
+// ---- src/chronicle.js
+const __src_chronicle_js = (() => {
+/** Chronicle: the history log, where every event records its causes */
+
+/**
+ * @typedef {Object} Cause
+ * @property {'event'|'condition'} kind
+ * @property {string} key          e.g. 'famine', 'soil_depletion', 'overpopulation'
+ * @property {number} [eventId]    when kind === 'event': link to an earlier event
+ * @property {number} [value]      the measured value that triggered it
+ */
+
+/**
+ * @typedef {Object} HistoryEvent
+ * @property {number} id
+ * @property {number} year
+ * @property {string} type         'founding' | 'discovery' | 'knowledge_lost' | 'famine' | 'migration' | …
+ * @property {number[]} actors     society ids
+ * @property {number[]} people     notable individuals involved (ids)
+ * @property {number[]} cells
+ * @property {Cause[]} causes
+ * @property {Object} data         type-specific payload
+ */
+
+class Chronicle {
+  constructor() { this.events = []; this.nextId = 1; }
+
+  /** @returns {number} the new event's id, so later events can cite it as a cause */
+  record({ year, type, actors = [], cells = [], causes = [], people = [], data = {} }) {
+    const ev = { id: this.nextId++, year, type, actors, cells, causes, people, data };
+    this.events.push(ev);
+    return ev.id;
+  }
+
+  get(id) { return this.events[id - 1]; }
+
+  forSociety(societyId) { return this.events.filter(e => e.actors.includes(societyId)); }
+
+  /** Most recent event of a type for a society, used to link causes */
+  lastOf(type, societyId, sinceYear = -Infinity) {
+    for (let i = this.events.length - 1; i >= 0; i--) {
+      const e = this.events[i];
+      if (e.year < sinceYear) break;
+      if (e.type === type && e.actors.includes(societyId)) return e;
+    }
+    return null;
+  }
+
+  /** Most recent event of a type involving both societies (e.g. the last war between them) */
+  lastBetween(type, a, b) {
+    for (let i = this.events.length - 1; i >= 0; i--) {
+      const e = this.events[i];
+      if (e.type === type && e.actors.includes(a) && e.actors.includes(b)) return e;
+    }
+    return null;
+  }
+
+  /** Walk back through causes: "why did this happen?" */
+  causeChain(eventId, depth = 0, out = []) {
+    const ev = this.get(eventId);
+    out.push({ depth, ev });
+    for (const c of ev.causes) if (c.kind === 'event') this.causeChain(c.eventId, depth + 1, out);
+    return out;
+  }
+}
+
+function describeCauses(ev) {
+  if (!ev.causes.length) return '';
+  const words = ev.causes.map(c => c.key.replace(/_/g, ' '));
+  return ` (because of ${words.join(', ')})`;
+}
+
+return { Chronicle, describeCauses };
+})();
+
+// ---- src/config.js
+const __src_config_js = (() => {
+/** Constants and the seeded random number generator */
+
+const AGE_BAND_YEARS = 5;
+
+const AGE_BANDS = 16; // 0–4, 5–9, … 75+
+
+const FERTILE_BANDS = [3, 4, 5, 6, 7, 8]; // ages 15–44
+
+// Annual death rate per age band, under normal conditions
+const BASE_MORTALITY = [0.06, 0.01, 0.005, 0.006, 0.008, 0.009, 0.01, 0.012,
+                        0.015, 0.02, 0.03, 0.045, 0.07, 0.1, 0.15, 0.3];
+
+function mulberry32(seed) {
+  return function () {
+    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+return { AGE_BAND_YEARS, AGE_BANDS, FERTILE_BANDS, BASE_MORTALITY, mulberry32 };
+})();
+
+// ---- src/orderTypes.js
+const __src_orderTypes_js = (() => {
+/**
+ * Forms of government ("social orders") and what each one changes.
+ * Pure data with no imports, so every system can read it.
+ *
+ * Multipliers are relative to a plain monarchy (1 = no change):
+ *   war        appetite for starting wars
+ *   holyWar    extra appetite for war against other faiths
+ *   military   fighting strength
+ *   happiness  added to the people's mood
+ *   discovery  chance of new discoveries
+ *   trade      food bonus from trade
+ *   admin      strain of holding a large territory (lower = holds more land)
+ *   crisis     chance that a succession turns into a crisis
+ *   decay      how fast legitimacy wears away with age
+ */
+const ORDERS = {
+  band:      { label: 'Band',          title: ['elder', 'elder'],               colour: [150, 140, 125],
+               war: 1,   holyWar: 1, military: 1,   happiness: 0,     discovery: 1,   trade: 1,   admin: 1,   crisis: 1,   decay: 0 },
+  chiefdom:  { label: 'Chiefdom',      title: ['chief', 'chief'],               colour: [176, 140, 92],
+               war: 1,   holyWar: 1, military: 1,   happiness: 0,     discovery: 1,   trade: 1,   admin: 1.4, crisis: 1,   decay: 0.5 },
+  monarchy:  { label: 'Monarchy',      title: ['king', 'queen'],                colour: [150, 60, 60],
+               war: 1,   holyWar: 1, military: 1,   happiness: 0,     discovery: 1,   trade: 1,   admin: 1,   crisis: 1,   decay: 1 },
+  empire:    { label: 'Empire',        title: ['emperor', 'empress'],           colour: [110, 40, 120],
+               war: 1.2, holyWar: 1, military: 1.1, happiness: -0.02, discovery: 1,   trade: 1,   admin: 0.6, crisis: 1,   decay: 1.6 },
+  theocracy: { label: 'Theocracy',     title: ['high priest', 'high priestess'], colour: [212, 172, 50],
+               war: 0.8, holyWar: 2, military: 1,   happiness: 0.04,  discovery: 0.8, trade: 1,   admin: 1,   crisis: 0.5, decay: 0.8 },
+  republic:  { label: 'Republic',      title: ['consul', 'consul'],             colour: [50, 120, 170],
+               war: 0.7, holyWar: 1, military: 1,   happiness: 0.03,  discovery: 1.3, trade: 1.5, admin: 1.3, crisis: 0,   decay: 1 },
+  military:  { label: 'Military rule', title: ['warlord', 'warlord'],           colour: [70, 70, 70],
+               war: 1.5, holyWar: 1, military: 1.2, happiness: -0.08, discovery: 1,   trade: 1,   admin: 1,   crisis: 1.5, decay: 2 },
+};
+
+/**
+ * A society's order: what form of government, since when, and how legitimate it still is.
+ * @typedef {Object} Order
+ * @property {keyof ORDERS} type
+ * @property {number} since        year it was established
+ * @property {number} legitimacy   0–1; high = young and vigorous, low = discredited and fragile
+ */
+const newOrder = (type, year, legitimacy = 0.85) => ({ type, since: year, legitimacy });
+
+/** The effects table for a society's current order */
+const orderOf = s => ORDERS[s.order?.type || 'band'];
+
+/** A ruler's title under a given order */
+const rulerTitle = (type, sex) => ORDERS[type || 'monarchy'].title[sex === 'female' ? 1 : 0];
+
+/** Change legitimacy, keeping it within 0.05–1 */
+function adjustLegitimacy(s, delta) {
+  if (s.order) s.order.legitimacy = Math.max(0.05, Math.min(1, s.order.legitimacy + delta));
+}
+
+return { ORDERS, newOrder, orderOf, rulerTitle, adjustLegitimacy };
+})();
+
+// ---- src/util.js
+const __src_util_js = (() => {
+/** Small shared helpers */
+
+const listNames = a => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+
+const byId = (sim, id) => sim.societies.find(x => x.id === id);
+
+const clamp01 = v => Math.max(0, Math.min(1, v));
+
+const randInt = (rng, [a, b]) => a + Math.floor(rng() * (b - a + 1));
+
+const FIGHTING_AGE = i => i >= 3 && i <= 8; // 15–44
+
+return { listNames, byId, clamp01, randInt, FIGHTING_AGE };
+})();
+
+// ---- src/noise.js
+const __src_noise_js = (() => {
+/**
+ * Seeded 2D gradient (Perlin) noise and fractal sums of it.
+ * Same rng seed → same noise field, so worlds are reproducible.
+ */
+
+const GRADS = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071]];
+
+/** Returns noise(x, y) in roughly [-1, 1], smooth at a scale of 1 unit. */
+function makeNoise2D(rng) {
+  const p = Array.from({ length: 256 }, (_, i) => i);
+  for (let i = 255; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; }
+  const perm = new Uint8Array(512);
+  for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+
+  const fade = t => t * t * t * (t * (t * 6 - 15) + 10);
+  const dot = (h, x, y) => { const g = GRADS[h & 7]; return g[0] * x + g[1] * y; };
+
+  return function noise(x, y) {
+    const xi = Math.floor(x) & 255, yi = Math.floor(y) & 255;
+    const xf = x - Math.floor(x), yf = y - Math.floor(y);
+    const u = fade(xf), v = fade(yf);
+    const aa = perm[perm[xi] + yi], ab = perm[perm[xi] + yi + 1];
+    const ba = perm[perm[xi + 1] + yi], bb = perm[perm[xi + 1] + yi + 1];
+    const x1 = dot(aa, xf, yf) + u * (dot(ba, xf - 1, yf) - dot(aa, xf, yf));
+    const x2 = dot(ab, xf, yf - 1) + u * (dot(bb, xf - 1, yf - 1) - dot(ab, xf, yf - 1));
+    return (x1 + v * (x2 - x1)) * 1.4;
+  };
+}
+
+/** Fractal Brownian motion: several octaves of noise, each finer and fainter. Roughly [-1, 1]. */
+function fbm(noise, x, y, octaves = 4, lacunarity = 2, gain = 0.5) {
+  let sum = 0, amp = 1, freq = 1, norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += amp * noise(x * freq, y * freq);
+    norm += amp;
+    amp *= gain;
+    freq *= lacunarity;
+  }
+  return sum / norm;
+}
+
+/** Ridged noise: close to 1 along thin winding lines (used for fault lines). */
+const ridged = (noise, x, y) => 1 - Math.abs(fbm(noise, x, y, 3));
+
+return { makeNoise2D, fbm, ridged };
+})();
+
+// ---- src/world.js
+const __src_world_js = (() => {
+/**
+ * World map: biomes and cells.
+ *
+ * The world is generated in layers, each derived from the ones before:
+ *   1. elevation   fractal noise, lowered toward the map edges → continents and coasts
+ *   2. drainage    water flows downhill to the sea; where enough collects there is a river
+ *   3. temperature warm at the equator (middle row), cold toward the poles and up mountains
+ *   4. moisture    noise plus nearness to the sea; rivers keep their banks green
+ *   5. biome       chosen from elevation, temperature and moisture
+ *   6. details     soil, fresh water, game, wood, ores and disaster hazards
+ */
+const { makeNoise2D, fbm, ridged } = __src_noise_js;
+
+/** Base properties per biome. Cells copy these, then vary them. */
+const BIOMES = {
+  ocean:     { habitable: false, forage: 0,   farmable: 0,   pasture: 0   },
+  grassland: { habitable: true,  forage: 0.5, farmable: 0.8, pasture: 0.9 },
+  forest:    { habitable: true,  forage: 0.8, farmable: 0.4, pasture: 0.3 },
+  steppe:    { habitable: true,  forage: 0.4, farmable: 0.3, pasture: 1.0 },
+  desert:    { habitable: true,  forage: 0.1, farmable: 0.1, pasture: 0.1 },
+  wetland:   { habitable: true,  forage: 0.7, farmable: 0.6, pasture: 0.2 },
+  mountain:  { habitable: true,  forage: 0.3, farmable: 0.1, pasture: 0.4 },
+  tundra:    { habitable: true,  forage: 0.2, farmable: 0,   pasture: 0.3 },
+};
+
+/** Generation settings. Pass overrides to createWorld to make other kinds of planets. */
+const WORLD_DEFAULTS = {
+  landFraction: 0.42,   // share of cells above sea level
+  continentScale: 9,    // larger → fewer, bigger landmasses
+  edgeFalloff: 0.55,    // how strongly the map edges sink into ocean
+  mountainShare: 0.1,   // highest share of land that is mountain
+  riverFlow: 4.5,       // water needed for a river (in cells' worth of rain)
+  polarCold: 1.0,       // how cold the top and bottom rows are
+  dryBelt: 0.22,         // strength of the subtropical desert belts (0 = none)
+  continents: 2,         // up to this many continents, divided by straits or ocean (1 = one main landmass)
+};
+
+/**
+ * @typedef {Object} Cell
+ * @property {number} id            index into world.cells (y * width + x)
+ * @property {number} x
+ * @property {number} y
+ * @property {string} biome         key of BIOMES
+ * @property {number} elevation     0–1; sea level is world.seaLevel
+ * @property {number} temperature   0 (polar) – 1 (tropical)
+ * @property {number} moisture      0 (arid) – 1 (wet)
+ * @property {number} flow          water passing through (for rivers), in cells' worth of rain
+ * @property {number|null} downstream  id of the cell water flows to (null for ocean)
+ * @property {boolean} coastal      next to an ocean cell
+ * @property {boolean} river
+ * @property {number} freshWater    0–1
+ * @property {{base:number, current:number}} soil   fertility; current degrades with overuse, recovers toward base
+ * @property {{game:number, fish:number, wood:number, stone:number, copper:number, tin:number, iron:number}} resources  0–1 abundance
+ * @property {{drought:number, flood:number, earthquake:number, volcano:number, storm:number}} hazards  annual probability
+ * @property {{drought:number, devastated:number}} effects  temporary damage, in years remaining
+ * @property {number|null} ownerId  society that holds this cell (null = free)
+ * @property {number|null} landmass  id of the continent or island (null for ocean); see world.landmasses
+ */
+
+const clamp01 = v => Math.max(0, Math.min(1, v));
+
+/** Value at the given quantile (0–1) of an array of numbers */
+function quantile(values, q) {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
+}
+
+/** Minimal binary heap keyed on .k, for the drainage flood fill */
+class MinHeap {
+  constructor() { this.a = []; }
+  get size() { return this.a.length; }
+  push(item) {
+    const a = this.a; a.push(item);
+    for (let i = a.length - 1; i > 0;) {
+      const p = (i - 1) >> 1;
+      if (a[p].k <= a[i].k) break;
+      [a[p], a[i]] = [a[i], a[p]]; i = p;
+    }
+  }
+  pop() {
+    const a = this.a, top = a[0], last = a.pop();
+    if (a.length) {
+      a[0] = last;
+      for (let i = 0; ;) {
+        const l = 2 * i + 1, r = l + 1; let m = i;
+        if (l < a.length && a[l].k < a[m].k) m = l;
+        if (r < a.length && a[r].k < a[m].k) m = r;
+        if (m === i) break;
+        [a[m], a[i]] = [a[i], a[m]]; i = m;
+      }
+    }
+    return top;
+  }
+}
+
+function createWorld(width, height, rng, options = {}) {
+  const o = { ...WORLD_DEFAULTS, ...options };
+  // Separate noise fields so each layer varies independently
+  const nElev = makeNoise2D(rng), nMoist = makeNoise2D(rng), nTemp = makeNoise2D(rng);
+  const nFault = makeNoise2D(rng), nOre = makeNoise2D(rng), nTin = makeNoise2D(rng), nIron = makeNoise2D(rng);
+  const ox = rng() * 100, oy = rng() * 100; // random offset into the noise plane
+  const sc = o.continentScale;
+
+  // ---- 1. Elevation: noise, sinking toward the edges so the world is ringed by ocean.
+  // With several continents, land also rises around a few well-separated centres and sinks
+  // between them, so oceans open up in between.
+  const centres = [];
+  if (o.continents > 1) {
+    for (let tries = 0; centres.length < o.continents && tries < 500; tries++) {
+      const c = { x: 0.18 + rng() * 0.64, y: 0.3 + rng() * 0.4 }; // away from the poles
+      const spacing = 0.95 / Math.sqrt(o.continents);
+      if (centres.every(d => Math.hypot((c.x - d.x) * (width / height), c.y - d.y) > spacing)) centres.push(c);
+    }
+  }
+  const radius = 0.5 / Math.sqrt(Math.max(1, o.continents)); // in map-height units
+  const strait = new Set(); // cells where two continents meet; turned into shallow sea below
+  const cells = [];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const nx = x / width - 0.5, ny = y / height - 0.5;
+      const edge = Math.max(Math.abs(nx), Math.abs(ny)) * 2; // 0 centre → 1 edge
+      const noise = (fbm(nElev, ox + x / sc, oy + y / sc, 5) + 1) / 2;
+      let e = noise - o.edgeFalloff * Math.pow(edge, 3);
+      if (centres.length) {
+        // Nearness to a continent centre makes a broad plateau (likely land, not highest in the middle);
+        // the noise still shapes coasts, mountains and interior seas
+        const ds = centres.map(c => Math.hypot((x / width - c.x) * width / height, y / height - c.y)).sort((a, b) => a - b);
+        const t = Math.max(0, Math.min(1, 1.3 - ds[0] / radius));
+        const plateau = t * t * (3 - 2 * t); // smoothstep
+        e = 0.75 * noise + 0.55 * plateau - 0.3 * o.edgeFalloff * Math.pow(edge, 3);
+        // A sea strait where two continents meet (cells about equally close to two centres)
+        if ((ds[1] - ds[0]) * height < 1.6) strait.add(y * width + x);
+      }
+      cells.push({ id: y * width + x, x, y, elevation: e });
+    }
+  }
+  // Normalise to 0–1 and place sea level so that `landFraction` of the map is land
+  const lo = Math.min(...cells.map(c => c.elevation)), hi = Math.max(...cells.map(c => c.elevation));
+  for (const c of cells) c.elevation = (c.elevation - lo) / (hi - lo);
+  const seaLevel = quantile(cells.map(c => c.elevation), 1 - o.landFraction);
+  for (const id of strait) cells[id].elevation = Math.min(cells[id].elevation, seaLevel * 0.97);
+  const isLand = c => c.elevation > seaLevel;
+  const land = cells.filter(isLand);
+  const mountainLevel = quantile(land.map(c => c.elevation), 1 - o.mountainShare);
+  const world = { width, height, cells, seaLevel, options: o };
+
+  // ---- 2. Drainage: flood inward from the ocean, lowest cells first (a "priority flood").
+  // Each land cell drains to the cell the flood reached it from, so every drop finds the sea,
+  // even out of hollows. Then rain is summed downstream: big sums are rivers.
+  const visited = new Uint8Array(cells.length);
+  const heap = new MinHeap();
+  const order = [];
+  for (const c of cells) {
+    c.downstream = null;
+    if (!isLand(c)) { visited[c.id] = 1; heap.push({ k: c.elevation, id: c.id }); }
+  }
+  while (heap.size) {
+    const { k, id } = heap.pop();
+    for (const n of neighbors(world, cells[id])) {
+      if (visited[n.id]) continue;
+      visited[n.id] = 1;
+      n.downstream = id;
+      order.push(n.id);
+      heap.push({ k: Math.max(n.elevation, k + 1e-6), id: n.id });
+    }
+  }
+
+  // ---- 3 + 4. Temperature and moisture (moisture needs distance to the sea first)
+  const seaDist = new Array(cells.length).fill(Infinity);
+  const queue = cells.filter(c => !isLand(c)).map(c => c.id);
+  queue.forEach(id => (seaDist[id] = 0));
+  for (let i = 0; i < queue.length; i++) {
+    for (const n of neighbors(world, cells[queue[i]])) {
+      if (seaDist[n.id] === Infinity) { seaDist[n.id] = seaDist[queue[i]] + 1; queue.push(n.id); }
+    }
+  }
+  for (const c of cells) {
+    const lat = Math.abs(c.y / (height - 1) - 0.5) * 2; // 0 at the equator, 1 at the poles
+    const altitude = Math.max(0, c.elevation - seaLevel) / (1 - seaLevel);
+    c.temperature = clamp01(1 - lat * o.polarCold - altitude * 0.45 + fbm(nTemp, ox + c.x / 6, oy + c.y / 6, 2) * 0.12);
+    const marine = Math.exp(-seaDist[c.id] / 3); // coasts are wet, deep interiors dry
+    // Rain belts as on Earth: wet tropics, dry subtropics (~30° → deserts), wetter mid-latitudes
+    const belt = 0.15 * Math.exp(-((lat / 0.18) ** 2)) - o.dryBelt * Math.exp(-(((lat - 0.42) / 0.11) ** 2));
+    c.moisture = clamp01(0.53 + fbm(nMoist, ox + c.x / 7, oy + c.y / 7, 3) * 0.5 + (marine - 0.35) * 0.7 + belt);
+  }
+
+  // Rain gathers downstream, upstream cells first (reverse of flood order)
+  for (const c of cells) c.flow = 0;
+  for (let i = order.length - 1; i >= 0; i--) {
+    const c = cells[order[i]];
+    c.flow += 0.2 + c.moisture;
+    if (c.downstream !== null && isLand(cells[c.downstream])) cells[c.downstream].flow += c.flow;
+  }
+  for (const c of cells) {
+    c.river = isLand(c) && c.flow >= o.riverFlow;
+    if (c.river) c.moisture = clamp01(c.moisture + 0.15); // green river banks, even in deserts
+  }
+
+  // ---- 5. Biomes
+  for (const c of cells) {
+    if (!isLand(c)) c.biome = 'ocean';
+    else if (c.elevation >= mountainLevel) c.biome = 'mountain';
+    else if (c.temperature < 0.2) c.biome = 'tundra';
+    else if (c.moisture > 0.75 && c.river && c.elevation < seaLevel + 0.15) c.biome = 'wetland';   // marshy river lowlands
+    else if (c.moisture > 0.9 && seaDist[c.id] <= 1 && c.elevation < seaLevel + 0.05) c.biome = 'wetland'; // coastal marsh
+    else if (c.moisture < 0.32) c.biome = c.temperature > 0.5 ? 'desert' : 'steppe';
+    else if (c.moisture < 0.42) c.biome = 'steppe';
+    else if (c.moisture < 0.63) c.biome = 'grassland';
+    else c.biome = 'forest';
+  }
+
+  // ---- 6. Details: soil, water, resources, hazards
+  const GAME = { grassland: 0.7, forest: 0.8, steppe: 0.6, desert: 0.15, wetland: 0.7, mountain: 0.4, tundra: 0.35 };
+  const WOOD = { grassland: 0.2, forest: 0.9, steppe: 0.1, desert: 0, wetland: 0.4, mountain: 0.3, tundra: 0.1 };
+  for (const c of cells) {
+    const b = BIOMES[c.biome];
+    const fault = ridged(nFault, ox + c.x / 10, oy + c.y / 10) > 0.92;
+    c.coastal = isLand(c) && neighbors(world, c).some(n => !isLand(n));
+    // River valleys get rich alluvial soil
+    const soil = isLand(c) ? clamp01(b.farmable * (0.5 + 0.5 * c.moisture) + (c.river ? 0.2 : 0)) : 0;
+    c.soil = { base: soil, current: soil };
+    c.freshWater = !isLand(c) ? 0
+      : clamp01((c.river ? 0.65 + Math.min(0.35, c.flow / 60) : 0.1 + 0.45 * c.moisture) + (c.biome === 'wetland' ? 0.2 : 0));
+    const ore = (n, s) => (isLand(c) ? clamp01((fbm(n, ox + c.x / 4, oy + c.y / 4, 2) - s) * 3) : 0);
+    const highland = c.elevation >= mountainLevel - 0.05 ? 0.25 : 0;
+    c.resources = {
+      game: isLand(c) ? clamp01(GAME[c.biome] + (rng() - 0.5) * 0.3) : 0,
+      fish: (c.coastal ? 0.6 : 0) + (c.river ? 0.3 : 0),
+      wood: isLand(c) ? clamp01(WOOD[c.biome] + (rng() - 0.5) * 0.2) : 0,
+      stone: isLand(c) ? clamp01(0.2 + c.elevation) : 0,
+      copper: ore(nOre, 0.3 - highland),    // ores cluster, more often in highlands
+      tin: ore(nTin, 0.5 - highland),       // tin is the rarest, which makes bronze a prize
+      iron: ore(nIron, 0.35 - highland),
+    };
+    c.hazards = !isLand(c) ? { drought: 0, flood: 0, earthquake: 0, volcano: 0, storm: 0 } : {
+      drought: 0.01 + (1 - c.moisture) * 0.06,
+      flood: c.river ? 0.02 + Math.min(0.05, c.flow / 400) : 0.004,
+      earthquake: fault ? 0.012 : 0.0008,
+      volcano: fault && c.elevation >= mountainLevel && rng() < 0.15 ? 0.006 : 0,
+      storm: c.coastal ? 0.015 + c.temperature * 0.04 : 0.004,
+    };
+    c.effects = { drought: 0, devastated: 0 }; // years remaining
+    c.ownerId = null;
+  }
+
+  // ---- 7. Landmasses: number each continent and island, largest first
+  const groups = [];
+  for (const c of cells) c.landmass = null;
+  for (const c of cells) {
+    if (!isLand(c) || c.landmass !== null) continue;
+    const members = [c];
+    c.landmass = -1;
+    for (let i = 0; i < members.length; i++) {
+      for (const n of neighbors(world, members[i])) if (isLand(n) && n.landmass === null) { n.landmass = -1; members.push(n); }
+    }
+    groups.push(members);
+  }
+  groups.sort((a, b) => b.length - a.length);
+  world.landmasses = groups.map((g, i) => {
+    g.forEach(c => (c.landmass = i));
+    return { id: i, size: g.length, kind: g.length >= 120 ? 'continent' : g.length >= 12 ? 'island' : 'islet' };
+  });
+  return world;
+}
+
+function neighbors(world, cell) {
+  const out = [];
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const x = cell.x + dx, y = cell.y + dy;
+    if (x >= 0 && y >= 0 && x < world.width && y < world.height) out.push(world.cells[y * world.width + x]);
+  }
+  return out;
+}
+
+const dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+
+return { BIOMES, WORLD_DEFAULTS, createWorld, neighbors, dist };
+})();
+
+// ---- src/tech.js
+const __src_tech_js = (() => {
+/** Tech tags: the knowledge graph */
+const { BIOMES } = __src_world_js;
+
+/**
+ * @typedef {Object} TechDef
+ * @property {string}   name
+ * @property {string[]} prereqs       tags that must already be known
+ * @property {(cells:Cell[]) => boolean} [env]  environmental gate, checked against the society's territory
+ * @property {number}   minPop        population needed to KEEP the knowledge alive
+ * @property {number}   discovery     base annual chance to invent, once eligible
+ * @property {Object<string, (c:Cell)=>number>} [yield]  people supported per cell, added to a food source
+ * @property {Object<string, (c:Cell)=>number>} [mult]   multiplier on a food source
+ * @property {Object<string, number>} [side]  side effects (disease, hierarchy…), used by later systems
+ * @property {string}   about         what the skill does, in a sentence (shown in the viewer)
+ * @property {boolean}  [tradable]    its resource gate (env) can be met through trade partners' land
+ */
+
+/** @type {Object<string, TechDef>} */
+const TECH = {
+  foraging: {
+    name: 'Foraging', prereqs: [], minPop: 0, discovery: 0,
+    about: 'Hunting and gathering: food from wild plants and game.',
+    yield: { forage: c => (BIOMES[c.biome].forage + c.resources.game) * 25 },
+  },
+  fishing: {
+    name: 'Fishing', prereqs: ['foraging'], minPop: 15, discovery: 0.03,
+    about: 'Food from coasts and rivers.',
+    env: cells => cells.some(c => c.coastal || c.river),
+    yield: { fish: c => c.resources.fish * 40 },
+  },
+  boats: {
+    name: 'Boats', prereqs: ['fishing'], minPop: 40, discovery: 0.01,
+    about: 'More fish (×1.5), and short hops across water: 2 ocean cells.',
+    env: cells => cells.some(c => c.coastal || c.river),
+    mult: { fish: () => 1.5 },
+  },
+  sailing: {
+    name: 'Sailing', prereqs: ['boats'], minPop: 300, discovery: 0.004,
+    about: 'Open-sea voyages (7 ocean cells): colonies overseas and trade by sea.',
+    env: cells => cells.some(c => c.coastal),
+  },
+  pottery: {
+    name: 'Pottery', prereqs: ['foraging'], minPop: 60, discovery: 0.01,
+    about: 'Storage: famines kill 35 % fewer, and goods to trade (needed for the trade food bonus).',
+  },
+  agriculture: {
+    name: 'Agriculture', prereqs: ['foraging'], minPop: 80, discovery: 0.006,
+    about: 'Farming on fertile, watered land; lets nomads settle.',
+    env: cells => cells.some(c => c.soil.base > 0.4 && c.freshWater > 0.4),
+    yield: { farm: c => c.soil.current * BIOMES[c.biome].farmable * Math.min(1, c.freshWater * 1.5) * 300 },
+    side: { disease: 0.1, hierarchy: 0.1 },
+  },
+  animalHusbandry: {
+    name: 'Animal husbandry', prereqs: ['foraging'], minPop: 60, discovery: 0.006,
+    about: 'Herds on pasture land; mounts add 10 % military strength.',
+    env: cells => cells.some(c => BIOMES[c.biome].pasture > 0.5),
+    yield: { herd: c => BIOMES[c.biome].pasture * 60 },
+    side: { disease: 0.15 },
+  },
+  irrigation: {
+    name: 'Irrigation', prereqs: ['agriculture', 'pottery'], minPop: 400, discovery: 0.004,
+    about: 'River farmland yields ×1.8.',
+    env: cells => cells.some(c => c.river),
+    mult: { farm: c => (c.river ? 1.8 : 1) },
+  },
+  copperWorking: {
+    name: 'Copper working', prereqs: ['pottery'], minPop: 300, discovery: 0.004,
+    about: 'Metal tools (farm yields ×1.1) and weapons (+20 % strength). Copper can come through trade.',
+    env: cells => cells.some(c => c.resources.copper > 0.2), tradable: true,
+    mult: { farm: () => 1.1 },
+  },
+  bronzeWorking: {
+    name: 'Bronze working', prereqs: ['copperWorking'], minPop: 800, discovery: 0.003,
+    about: 'Bronze weapons (+40 % strength). Needs copper and rare tin, in own or trade partners\' land.',
+    env: cells => cells.some(c => c.resources.copper > 0.2) && cells.some(c => c.resources.tin > 0.2), tradable: true,
+  },
+  ironWorking: {
+    name: 'Iron working', prereqs: ['bronzeWorking'], minPop: 1500, discovery: 0.002,
+    about: 'Iron ploughs (farm yields ×1.15) and weapons (+30 % strength on top of bronze). Needs iron.',
+    env: cells => cells.some(c => c.resources.iron > 0.3), tradable: true,
+    mult: { farm: () => 1.15 },
+  },
+  writing: {
+    name: 'Writing', prereqs: ['pottery', 'agriculture'], minPop: 2000, discovery: 0.002,
+    about: 'Records and administration: large states hold together better, skills are forgotten half as fast, discoveries come 25 % faster.',
+    side: { chronicles: 1 },
+  },
+};
+
+/**
+ * What a society knows. Stored per society as  knowledge[tagId] = KnowledgeEntry
+ * @typedef {Object} KnowledgeEntry
+ * @property {number}  acquired    year acquired
+ * @property {'innate'|'invented'|'learned'|'inherited'} source
+ * @property {number|null} fromId  society it was learned or inherited from
+ * @property {number}  retention   0–1; falls while population < minPop, and the tag is lost at 0
+ * @property {boolean} suppressed  culturally banned: known, but its effects are not used
+ */
+
+return { TECH };
+})();
+
+// ---- src/society.js
+const __src_society_js = (() => {
+/** Societies: creation, names, carrying capacity, land use, demography, discovery eligibility */
+const { newOrder, orderOf } = __src_orderTypes_js;
+const { AGE_BANDS, AGE_BAND_YEARS, BASE_MORTALITY, FERTILE_BANDS } = __src_config_js;
+const { BIOMES, neighbors } = __src_world_js;
+const { TECH } = __src_tech_js;
+
+/**
+ * Can this society discover (or learn) a skill now? Pass `sim` so that resource-based skills
+ * (tradable) can use trade partners' land — e.g. tin bought from a neighbour.
+ */
+function canDiscover(society, world, tagId, sim = null) {
+  const t = TECH[tagId];
+  if (society.knowledge[tagId]) return false;
+  if (!t.prereqs.every(p => society.knowledge[p] && !society.knowledge[p].suppressed)) return false;
+  if (t.env) {
+    let cells = territoryCells(society, world);
+    if (t.tradable && sim && society.stats.tradeAccess?.length) {
+      for (const id of society.stats.tradeAccess) {
+        const partner = sim.societies.find(x => x.id === id);
+        if (partner && !partner.extinct) cells = cells.concat(territoryCells(partner, world));
+      }
+    }
+    if (!t.env(cells)) return false;
+  }
+  return totalPopulation(society) >= t.minPop;
+}
+
+
+/**
+ * @typedef {Object} Society
+ * @property {number} id
+ * @property {string} name
+ * @property {number|null} parentId     set when created by a split
+ * @property {number} foundedYear
+ * @property {{syllables:string[]}} language   drifts a little at every split; source of names
+ * @property {boolean} extinct          true once the society has ended, for any reason
+ * @property {number|null} endedYear
+ * @property {'died_out'|'conquered'|'disaster'|'dissolved'|null} fate
+ * @property {number[]} successorIds     societies that absorbed its people
+ * @property {'nomadic'|'settled'} lifestyle
+ * @property {number[]} territory       cell ids
+ * @property {number} capital           cell id (for nomads, the current camp)
+ * @property {{female:number[], male:number[]}} cohorts   people per 5-year age band
+ * @property {Object<string, number>} traits   0–1 weights that drift with experience
+ * @property {number} happiness         0–1
+ * @property {Object<string, KnowledgeEntry>} knowledge
+ * @property {{capacity:number, pressure:number, yearsUnderPressure:number}} stats  recomputed each tick
+ */
+
+/* --- Language: a small syllable set per society. Splinters inherit it with mutations,
+ *     so related societies have similar-sounding names that drift apart over generations. */
+const SYLLABLES = ['ka', 'ri', 'to', 'na', 'me', 'lu', 'sa', 've', 'do', 'ar', 'in', 'ul', 'ek', 'ma',
+                   'ti', 'go', 'ra', 'sho', 'ne', 'ol', 'ba', 'ze', 'fi', 'yo', 'th', 'ash', 'or', 'qu'];
+
+function createLanguage(rng) {
+  const pool = [...SYLLABLES];
+  const out = [];
+  while (out.length < 7) out.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+  return { syllables: out };
+}
+
+function deriveLanguage(parent, rng) {
+  const syllables = [...parent.syllables];
+  const changes = 1 + Math.floor(rng() * 2);
+  for (let i = 0; i < changes; i++) {
+    syllables[Math.floor(rng() * syllables.length)] = SYLLABLES[Math.floor(rng() * SYLLABLES.length)];
+  }
+  return { syllables };
+}
+
+function makeName(lang, rng) {
+  const n = 2 + Math.floor(rng() * 2);
+  let w = '';
+  for (let i = 0; i < n; i++) w += lang.syllables[Math.floor(rng() * lang.syllables.length)];
+  return w[0].toUpperCase() + w.slice(1);
+}
+
+function createSociety({ id, name = null, year, cellId, population = 60, parentId = null, language = null, rng }) {
+  language ||= createLanguage(rng);
+  name ||= makeName(language, rng);
+  const female = new Array(AGE_BANDS).fill(0);
+  const male = new Array(AGE_BANDS).fill(0);
+  // A young pyramid: each age band smaller than the one below it
+  const weights = BASE_MORTALITY.map((_, i) => Math.pow(0.82, i));
+  const sum = weights.reduce((a, b) => a + b, 0);
+  weights.forEach((w, i) => {
+    const n = (population * w) / sum;
+    female[i] = n * 0.5;
+    male[i] = n * 0.5;
+  });
+  return {
+    id, name, parentId, foundedYear: year,
+    language,
+    extinct: false,
+    rulerId: null,       // current ruler (an Individual id), settled societies only
+    order: newOrder('band', year, 0.8), // form of government; see orderTypes.js
+    lastDynastyId: null,
+    faithId: null,       // null = ancestral folk beliefs
+    endedYear: null,
+    fate: null,          // 'died_out' | 'conquered' | 'disaster' | 'dissolved'
+    successorIds: [],    // who absorbed the people when it ended
+    lifestyle: 'nomadic',
+    territory: [cellId], capital: cellId,
+    cohorts: { female, male },
+    traits: {
+      martial: rng() * 0.5, mercantile: rng() * 0.3, pious: rng() * 0.5,
+      insular: rng() * 0.5, seafaring: 0, egalitarian: 0.6 + rng() * 0.4, curious: rng(),
+    },
+    happiness: 0.6,
+    knowledge: { foraging: { acquired: year, source: 'innate', fromId: null, retention: 1, suppressed: false } },
+    // shock: recent losses (famine, war, disaster) that weigh on happiness; fades each year
+    // weariness: exhaustion from recent wars (0–0.9), lowers the appetite for new ones
+    stats: { capacity: 0, pressure: 0, yearsUnderPressure: 0, shock: 0, weariness: 0 },
+    // Lightweight per-society memory; grudges, sacred places etc. will live here later
+    memory: { abandoned: {} }, // cellId -> year left
+  };
+}
+
+const totalPopulation = s =>
+  s.cohorts.female.reduce((a, b) => a + b, 0) + s.cohorts.male.reduce((a, b) => a + b, 0);
+
+const territoryCells = (s, world) => s.territory.map(id => world.cells[id]);
+
+/** How many people one cell can feed, given what the society knows. */
+function cellCapacity(cell, society) {
+  const sources = {}; // e.g. { forage: [yields], farm: [yields] }
+  const mults = {};
+  for (const [tagId, k] of Object.entries(society.knowledge)) {
+    if (k.suppressed) continue;
+    const t = TECH[tagId];
+    for (const [src, fn] of Object.entries(t.yield || {})) (sources[src] ||= []).push(fn(cell));
+    for (const [src, fn] of Object.entries(t.mult || {})) (mults[src] ||= []).push(fn(cell));
+  }
+  let total = 0;
+  for (const [src, ys] of Object.entries(sources)) {
+    const m = (mults[src] || []).reduce((a, b) => a * b, 1);
+    total += ys.reduce((a, b) => a + b, 0) * m;
+  }
+  if (cell.effects.devastated > 0) return 0;
+  if (cell.effects.drought > 0) total *= 0.4;
+  return total;
+}
+
+/** Extra carrying capacity from trade (food security, specialisation). Needs pottery to store and ship goods. */
+function tradeBonus(s) {
+  if (!s.knowledge.pottery || !s.stats.tradePartners) return 0;
+  return Math.min(0.12, 0.03 * s.stats.tradePartners * (0.5 + s.traits.mercantile)) * orderOf(s).trade;
+}
+
+function updateCapacity(society, world) {
+  const land = territoryCells(society, world).reduce((sum, c) => sum + cellCapacity(c, society), 0);
+  const cap = land * (1 + tradeBonus(society));
+  society.stats.capacity = cap;
+  society.stats.pressure = totalPopulation(society) / Math.max(cap, 1);
+  society.stats.yearsUnderPressure = society.stats.pressure > 1 ? society.stats.yearsUnderPressure + 1 : 0;
+}
+
+/** Overuse wears out the land. This is a source of slow, delayed crises. */
+function updateLand(society, world) {
+  const farming = society.knowledge.agriculture && !society.knowledge.agriculture.suppressed;
+  const p = society.stats.pressure;
+  for (const c of territoryCells(society, world)) {
+    if (farming && p > 0.7) c.soil.current = Math.max(0.05, c.soil.current - 0.015 * p);
+    if (p > 0.8) c.resources.game = Math.max(0.05, c.resources.game - 0.01 * p);
+  }
+}
+
+/** All land slowly recovers toward its natural state (abandoned land included). */
+function recoverLand(world) {
+  for (const c of world.cells) {
+    if (c.biome === 'ocean') continue;
+    c.soil.current += (c.soil.base - c.soil.current) * 0.02;
+    c.resources.game = Math.min(1, c.resources.game + 0.004);
+    if (c.effects.drought > 0) c.effects.drought--;
+    if (c.effects.devastated > 0) c.effects.devastated--;
+  }
+}
+
+/**
+ * Nomads roam a range (camp + free neighbouring cells); settled societies hold only what they claim.
+ * Call whenever the camp moves.
+ */
+function setNomadRange(society, world) {
+  for (const id of society.territory) world.cells[id].ownerId = null;
+  const camp = world.cells[society.capital];
+  const range = [camp, ...neighbors(world, camp).filter(c => BIOMES[c.biome].habitable && c.ownerId === null)];
+  range.forEach(c => (c.ownerId = society.id));
+  society.territory = range.map(c => c.id);
+}
+
+/** Capacity of the range a nomad band would have if it camped at `cell` */
+function rangeCapacity(cell, society, world) {
+  const range = [cell, ...neighbors(world, cell).filter(c =>
+    BIOMES[c.biome].habitable && (c.ownerId === null || c.ownerId === society.id))];
+  return range.reduce((sum, c) => sum + cellCapacity(c, society), 0);
+}
+
+function demographyYear(society) {
+  const { female, male } = society.cohorts;
+  const p = society.stats.pressure;
+  // Extra death rate from famine; pottery (food storage) softens it
+  const hunger = (p > 1 ? Math.min(1, (p - 1) * 0.6) : 0) * (society.knowledge.pottery ? 0.65 : 1);
+  let deaths = 0;
+  for (let i = 0; i < AGE_BANDS; i++) {
+    // Children and the elderly suffer most during a famine
+    const vulnerability = i < 2 || i > 12 ? 1.5 : 1;
+    const rate = Math.min(1, BASE_MORTALITY[i] + hunger * 0.15 * vulnerability);
+    deaths += (female[i] + male[i]) * rate;
+    female[i] *= 1 - rate;
+    male[i] *= 1 - rate;
+  }
+  const mothers = FERTILE_BANDS.reduce((a, i) => a + female[i], 0);
+  const births = mothers * 0.2 * (p > 1 ? 1 / p : 1);
+  // Ageing: move 1/5 of each band up one band (oldest band accumulates)
+  for (const arr of [female, male]) {
+    for (let i = AGE_BANDS - 1; i > 0; i--) {
+      const moving = arr[i - 1] / AGE_BAND_YEARS;
+      arr[i - 1] -= moving;
+      arr[i] += moving;
+    }
+  }
+  female[0] += births * 0.49;
+  male[0] += births * 0.51;
+  return { births, deaths };
+}
+
+
+/**
+ * @typedef {Object} Cause
+ * @property {'event'|'condition'} kind
+ * @property {string} key          e.g. 'famine', 'soil_depletion', 'overpopulation'
+ * @property {number} [eventId]    when kind === 'event': link to an earlier event
+ * @property {number} [value]      the measured value that triggered it
+ */
+
+/**
+ * @typedef {Object} HistoryEvent
+ * @property {number} id
+ * @property {number} year
+ * @property {string} type         'founding' | 'discovery' | 'knowledge_lost' | 'famine' | 'migration' | …
+ * @property {number[]} actors     society ids
+ * @property {number[]} cells
+ * @property {Cause[]} causes
+ * @property {Object} data         type-specific payload
+ */
+
+return { canDiscover, SYLLABLES, createLanguage, deriveLanguage, makeName, createSociety, totalPopulation, territoryCells, cellCapacity, tradeBonus, updateCapacity, updateLand, recoverLand, setNomadRange, rangeCapacity, demographyYear };
+})();
+
+// ---- src/relations.js
+const __src_relations_js = (() => {
+/** Relations between societies, moving people, and how a society ends */
+const { AGE_BANDS } = __src_config_js;
+const { byId, clamp01 } = __src_util_js;
+const { neighbors } = __src_world_js;
+const { createSociety, deriveLanguage, makeName, territoryCells, totalPopulation } = __src_society_js;
+
+/**
+ * Relations are stored once per pair, keyed "lowId-highId".
+ * Grievance is directional: rel.grievance[holderId] is the grudge held BY that society.
+ * @typedef {Object} Relation
+ * @property {number} kinship    1 at the split, fades over generations
+ * @property {number} trust      0–1, drifts back toward 0.4
+ * @property {Object<number, number>} grievance  holderId -> 0–1; fades slowly, feeds wars
+ * @property {number} since      year the relation started
+ * @property {'parent-child'|'secession'|'contact'} origin
+ */
+const relKey = (a, b) => (a < b ? `${a}-${b}` : `${b}-${a}`);
+
+const getRelation = (sim, a, b) => sim.relations[relKey(a, b)] || null;
+
+const setRelation = (sim, a, b, rel) => (sim.relations[relKey(a, b)] = rel);
+
+const grievanceOf = (rel, holder) => rel.grievance[holder] || 0;
+
+const addGrievance = (rel, holder, v) => (rel.grievance[holder] = clamp01(grievanceOf(rel, holder) + v));
+
+/** True if `ancestorId` is `id` itself or one of its ancestors */
+function isAncestorOrSelf(sim, ancestorId, id) {
+  for (let cur = byId(sim, id); cur; cur = byId(sim, cur.parentId)) if (cur.id === ancestorId) return true;
+  return false;
+}
+
+/** Kinship of two societies that meet, from the family tree: fades from the moment their lines parted */
+function treeKinship(sim, a, b) {
+  const chain = s => { const out = []; for (let c = s; c; c = byId(sim, c.parentId)) out.push(c); return out; };
+  const ca = chain(a), cb = chain(b);
+  const posB = new Map(cb.map((c, i) => [c.id, i]));
+  for (let i = 0; i < ca.length; i++) {
+    if (!posB.has(ca[i].id)) continue;
+    const j = posB.get(ca[i].id);
+    const branchFounders = [ca[i - 1], cb[j - 1]].filter(Boolean).map(x => x.foundedYear);
+    const parted = branchFounders.length ? Math.min(...branchFounders) : sim.year;
+    return Math.pow(0.997, sim.year - parted);
+  }
+  return 0;
+}
+
+/** Remove a fraction of people (optionally only some age bands / sexes). Returns how many. */
+function killFraction(s, frac, bandFilter = () => true, sexes = ['female', 'male']) {
+  let n = 0;
+  for (const sex of sexes) {
+    for (let i = 0; i < AGE_BANDS; i++) {
+      if (!bandFilter(i)) continue;
+      const k = s.cohorts[sex][i] * Math.min(1, frac);
+      s.cohorts[sex][i] -= k;
+      n += k;
+    }
+  }
+  return n;
+}
+
+/** Move a fraction of `from`'s people (all ages) into `to`. Returns how many. */
+function movePeople(from, to, frac) {
+  let n = 0;
+  for (const sex of ['female', 'male']) {
+    for (let i = 0; i < AGE_BANDS; i++) {
+      const k = from.cohorts[sex][i] * Math.min(1, frac);
+      from.cohorts[sex][i] -= k;
+      to.cohorts[sex][i] += k;
+      n += k;
+    }
+  }
+  return n;
+}
+
+/** Absorbed people bring their skills; each missing skill is picked up with `chance`. */
+function learnFrom(sim, learner, teacher, chance) {
+  const learned = [];
+  for (const tagId of Object.keys(teacher.knowledge)) {
+    if (learner.knowledge[tagId] || sim.rng() > chance) continue;
+    learner.knowledge[tagId] = { acquired: sim.year, source: 'learned', fromId: teacher.id, retention: 1, suppressed: false };
+    learned.push(tagId);
+  }
+  return learned;
+}
+
+/** Societies whose land touches s's land */
+function neighborSocieties(sim, s) {
+  const ids = new Set();
+  for (const c of territoryCells(s, sim.world)) {
+    for (const n of neighbors(sim.world, c)) if (n.ownerId !== null && n.ownerId !== s.id) ids.add(n.ownerId);
+  }
+  return [...ids].map(id => byId(sim, id)).filter(x => x && !x.extinct);
+}
+
+/** Recent famines, wars and disasters, as causes that explain a crisis */
+function recentTroubles(sim, s, years = 20) {
+  const out = [];
+  for (const type of ['famine', 'war', 'disaster', 'succession_crisis']) {
+    const e = sim.chronicle.lastOf(type, s.id, sim.year - years);
+    if (e) out.push({ kind: 'event', key: type, eventId: e.id });
+  }
+  return out;
+}
+
+/** End a society. Its land is released; the caller decides what happens to the people first. */
+function endSociety(sim, s, fate, successors = []) {
+  killFraction(s, 1); // whoever is left has died or scattered
+  s.extinct = true;
+  s.fate = fate;
+  s.endedYear = sim.year;
+  s.successorIds = successors.map(x => x.id);
+  for (const id of s.territory) if (sim.world.cells[id].ownerId === s.id) sim.world.cells[id].ownerId = null;
+  s.territory = [];
+}
+
+function uniqueName(sim, language) {
+  let name;
+  do { name = makeName(language, sim.rng); } while (sim.societies.some(x => x.name === name));
+  return name;
+}
+
+/**
+ * Create a daughter society from part of `parent`'s people. Used by splits and secessions.
+ * The caller assigns its territory.
+ * @param {{cellId:number, frac:number, weight?:(band:number)=>number,
+ *          relation:{kinship:number, trust:number, grievance:number, origin:string}}} opts
+ */
+function spawnChild(sim, parent, { cellId, frac, weight = () => 1, relation }) {
+  const { rng } = sim;
+  const language = deriveLanguage(parent.language, rng);
+  const child = createSociety({ id: sim.nextSocietyId++, name: uniqueName(sim, language), year: sim.year,
+                                cellId, parentId: parent.id, language, rng });
+  const pop = totalPopulation(parent);
+  let weighted = 0;
+  for (let i = 0; i < AGE_BANDS; i++) weighted += (parent.cohorts.female[i] + parent.cohorts.male[i]) * weight(i);
+  const avgWeight = weighted / pop;
+  for (const sex of ['female', 'male']) {
+    for (let i = 0; i < AGE_BANDS; i++) {
+      const k = parent.cohorts[sex][i] * Math.min(0.9, (frac * weight(i)) / avgWeight);
+      parent.cohorts[sex][i] -= k;
+      child.cohorts[sex][i] = k;
+    }
+  }
+  child.happiness = parent.happiness;
+  for (const t of Object.keys(parent.traits)) child.traits[t] = clamp01(parent.traits[t] + (rng() - 0.5) * 0.2);
+  // Knowledge is inherited. Skills the smaller group can't sustain will fade on their own.
+  child.knowledge = {};
+  for (const [tagId, k] of Object.entries(parent.knowledge)) {
+    child.knowledge[tagId] = { ...k, source: tagId === 'foraging' ? k.source : 'inherited', fromId: parent.id };
+  }
+  child.faithId = parent.faithId;
+  sim.societies.push(child);
+  setRelation(sim, parent.id, child.id, {
+    kinship: relation.kinship, trust: relation.trust, origin: relation.origin, since: sim.year,
+    grievance: { [parent.id]: relation.grievance, [child.id]: relation.grievance },
+  });
+  return child;
+}
+
+/** A society too small to carry on disappears. */
+function checkExtinction(sim, s) {
+  if (s.extinct || totalPopulation(s) >= 8) return;
+  const troubles = recentTroubles(sim, s, 30);
+  const disaster = sim.chronicle.lastOf('disaster', s.id, sim.year - 3);
+  sim.chronicle.record({ year: sim.year, type: 'extinction', actors: [s.id],
+    causes: troubles.length ? troubles : [{ kind: 'condition', key: 'too_few_people' }] });
+  endSociety(sim, s, disaster ? 'disaster' : 'died_out');
+}
+
+return { relKey, getRelation, setRelation, grievanceOf, addGrievance, isAncestorOrSelf, treeKinship, killFraction, movePeople, learnFrom, neighborSocieties, recentTroubles, endSociety, uniqueName, spawnChild, checkExtinction };
+})();
+
+// ---- src/individuals.js
+const __src_individuals_js = (() => {
+/**
+ * Notable individuals: rulers and dynasties, prophets and faiths, inventors, generals,
+ * martyrs, trendsetters and rebels.
+ *
+ * Individuals don't replace the society-level systems; they tilt them. A curious society
+ * produces inventors, a miserable one prophets and rebels, a warlike one generals, and
+ * each of them pushes the society further (discoveries, conversions, wars, coups, splits).
+ */
+const { AGE_BAND_YEARS, AGE_BANDS, BASE_MORTALITY } = __src_config_js;
+const { byId, clamp01, randInt } = __src_util_js;
+const { makeName, totalPopulation } = __src_society_js;
+const { neighborSocieties, recentTroubles } = __src_relations_js;
+const { ORDERS, newOrder, adjustLegitimacy, rulerTitle } = __src_orderTypes_js;
+
+/**
+ * @typedef {Object} Individual
+ * @property {number} id            ids start at 1 and match sim.individuals[id - 1]
+ * @property {string} name          personal name, from the society's language
+ * @property {string|null} epithet  earned at death from deeds or character ('the Conqueror')
+ * @property {number} societyId     current society (rebels can lead a breakaway)
+ * @property {'ruler'|'chief'|'prophet'|'inventor'|'general'|'martyr'|'trendsetter'|'rebel'|'statesman'} role
+ * @property {number} roleSince     year the current role began (a ruler's reign)
+ * @property {'female'|'male'} sex
+ * @property {number} born
+ * @property {number|null} died
+ * @property {string|null} death    'natural' | 'battle' | 'martyred' | 'deposed' | 'fell_with_people'
+ * @property {{ambition:number, zeal:number, curiosity:number, cruelty:number, charisma:number}} traits  0–1
+ * @property {number|null} dynastyId
+ * @property {{wars:number, won:number, conquests:number, discoveries:number}} tally
+ */
+
+/**
+ * @typedef {Object} Dynasty
+ * @property {number} id
+ * @property {string} name          'House of <founder>'
+ * @property {number} founderId
+ * @property {number} societyId
+ * @property {number} founded
+ * @property {number|null} ended
+ * @property {number[]} rulers
+ */
+
+/**
+ * @typedef {Object} Faith
+ * @property {number} id
+ * @property {string} name
+ * @property {number} founderId
+ * @property {number} foundedYear
+ * @property {number} originId      society where it began
+ */
+
+/* ---------- creating, finding and naming people ---------- */
+
+const ROLE_BIAS = {
+  ruler:       { ambition: 0.15 },
+  chief:       {},
+  prophet:     { zeal: 0.4, charisma: 0.3 },
+  inventor:    { curiosity: 0.45 },
+  general:     { ambition: 0.25, cruelty: 0.15 },
+  martyr:      { zeal: 0.4 },
+  trendsetter: { charisma: 0.35 },
+  rebel:       { ambition: 0.3, charisma: 0.25 },
+  statesman:   { charisma: 0.3, curiosity: 0.15 },
+};
+
+function createIndividual(sim, s, role, { age = randInt(sim.rng, [20, 38]), dynastyId = null } = {}) {
+  const { rng } = sim;
+  const traits = {};
+  for (const t of ['ambition', 'zeal', 'curiosity', 'cruelty', 'charisma']) {
+    traits[t] = clamp01(rng() * 0.7 + (ROLE_BIAS[role][t] || 0) + (rng() < 0.08 ? 0.25 : 0));
+  }
+  const ind = {
+    id: sim.individuals.length + 1, name: makeName(s.language, rng), epithet: null, societyId: s.id,
+    role, roleSince: sim.year, sex: rng() < 0.1 + 0.4 * s.traits.egalitarian ? 'female' : 'male',
+    born: sim.year - age, died: null, death: null, traits, dynastyId,
+    tally: { wars: 0, won: 0, conquests: 0, discoveries: 0 },
+  };
+  sim.individuals.push(ind);
+  sim.living.push(ind);
+  return ind;
+}
+
+const personById = (sim, id) => sim.individuals[id - 1];
+const fullName = ind => (ind.epithet ? `${ind.name} ${ind.epithet}` : ind.name);
+const livingWith = (sim, s, role) => sim.living.find(i => i.societyId === s.id && i.role === role) || null;
+const currentRuler = (sim, s) => (s.rulerId ? personById(sim, s.rulerId) : null);
+
+/** An epithet is earned by deeds first, then by striking character */
+function epithetFor(sim, ind) {
+  if (!['ruler', 'general'].includes(ind.role)) return null;
+  const reign = sim.year - ind.roleSince;
+  if (ind.tally.conquests >= 2) return 'the Conqueror';
+  if (ind.tally.won >= 3) return 'the Victorious';
+  if (ind.role === 'ruler' && reign <= 2) return 'the Brief';
+  if (ind.role === 'ruler' && reign >= 40) return 'the Old';
+  const t = ind.traits;
+  const striking = [['cruelty', 'the Cruel'], ['charisma', 'the Beloved'], ['curiosity', 'the Wise'],
+                    ['zeal', 'the Pious'], ['ambition', 'the Ambitious']].find(([k]) => t[k] > 0.85);
+  return striking ? striking[1] : null;
+}
+
+/* ---------- rulers, dynasties and succession ---------- */
+
+function foundDynasty(sim, s, ruler) {
+  const d = { id: sim.dynasties.length + 1, name: `House of ${ruler.name}`, founderId: ruler.id,
+              societyId: s.id, founded: sim.year, ended: null, rulers: [ruler.id] };
+  sim.dynasties.push(d);
+  ruler.dynastyId = d.id;
+  return d;
+}
+
+function endDynasty(sim, dynastyId) {
+  const d = dynastyId && sim.dynasties[dynastyId - 1];
+  if (d && d.ended === null) d.ended = sim.year;
+}
+
+/**
+ * Put someone in power. A new dynasty starts unless they belong to the reigning one.
+ * With dynastic: false (a theocracy's high priest) no dynasty is involved; the previous one ends.
+ */
+function enthrone(sim, s, ind, { newDynasty = false, dynastic = true } = {}) {
+  if (!dynastic) {
+    if (s.lastDynastyId) endDynasty(sim, s.lastDynastyId);
+    s.lastDynastyId = null;
+    Object.assign(ind, { dynastyId: null, role: 'ruler', roleSince: sim.year, societyId: s.id });
+    s.rulerId = ind.id;
+    return null;
+  }
+  if (newDynasty || !ind.dynastyId) {
+    const prev = s.lastDynastyId;
+    if (prev) endDynasty(sim, prev);
+    foundDynasty(sim, s, ind);
+  } else {
+    sim.dynasties[ind.dynastyId - 1].rulers.push(ind.id);
+  }
+  ind.role = 'ruler';
+  ind.roleSince = sim.year;
+  ind.societyId = s.id;
+  s.rulerId = ind.id;
+  s.lastDynastyId = ind.dynastyId;
+  return sim.dynasties[ind.dynastyId - 1];
+}
+
+/** Ends someone's life and handles what follows (succession for rulers). */
+function killIndividual(sim, ind, cause) {
+  if (ind.died !== null) return;
+  ind.died = sim.year;
+  ind.death = cause;
+  sim.living = sim.living.filter(i => i !== ind);
+  ind.epithet ||= epithetFor(sim, ind);
+  const s = byId(sim, ind.societyId);
+  if (!s || s.extinct) { if (ind.role === 'ruler') endDynasty(sim, ind.dynastyId); return; }
+
+  if (ind.role === 'ruler' && s.rulerId === ind.id) onRulerDeath(sim, s, ind);
+  if (ind.role === 'prophet') {
+    const faith = sim.faiths.find(f => f.founderId === ind.id);
+    if (faith) {
+      const followers = sim.societies.filter(x => !x.extinct && x.faithId === faith.id).length;
+      sim.chronicle.record({ year: sim.year, type: 'prophet_death', actors: [s.id], people: [ind.id],
+        data: { faithId: faith.id, followers } });
+    }
+  }
+}
+
+function onRulerDeath(sim, s, ruler) {
+  s.rulerId = null;
+  const reign = sim.year - ruler.roleSince;
+  const notable = reign >= 30 || ruler.tally.won >= 2 || ruler.tally.conquests >= 1 || ruler.death === 'battle';
+  const deathId = notable
+    ? sim.chronicle.record({ year: sim.year, type: 'ruler_death', actors: [s.id], people: [ruler.id],
+        data: { reign, cause: ruler.death, title: rulerTitle(s.order?.type, ruler.sex) } })
+    : null;
+  succession(sim, s, ruler, deathId);
+}
+
+/**
+ * Usually an heir quietly takes over. A crisis is likelier with no heir, a child heir,
+ * an unhappy society, or an ambitious general or rebel waiting in the wings.
+ * A contested crisis leaves a rebel behind, so the unrest system may split the society later.
+ */
+/** A new reign brings some hope: legitimacy recovers part of the way toward 0.6 */
+function renewal(s) {
+  if (s.order && s.order.legitimacy < 0.6) s.order.legitimacy += (0.6 - s.order.legitimacy) * 0.3;
+}
+
+function succession(sim, s, dead, deathId) {
+  const { rng, chronicle } = sim;
+  // A theocracy chooses a new high priest: no heirs, and seldom a crisis
+  if (s.order?.type === 'theocracy') {
+    const priest = createIndividual(sim, s, 'ruler', { age: randInt(rng, [40, 60]) });
+    enthrone(sim, s, priest, { dynastic: false });
+    renewal(s);
+    return;
+  }
+  const hasHeir = rng() < 0.9;
+  const heirAge = randInt(rng, [8, 45]);
+  const general = livingWith(sim, s, 'general');
+  const rival = general && general.traits.ambition > 0.5 ? general : livingWith(sim, s, 'rebel');
+  const crisisChance = (0.02 + (hasHeir ? 0 : 0.5) + (hasHeir && heirAge < 16 ? 0.1 : 0) +
+                       (s.happiness < 0.4 ? 0.05 : 0) + (rival ? 0.12 : 0)) * ORDERS[s.order?.type || 'monarchy'].crisis;
+  const heir = hasHeir ? createIndividual(sim, s, 'ruler', { age: heirAge, dynastyId: dead.dynastyId }) : null;
+  if (heir && rng() >= crisisChance) {
+    enthrone(sim, s, heir);
+    renewal(s);
+    // A strongman's heir rules by birth, not by the sword: military rule becomes a monarchy
+    if (s.order?.type === 'military') s.order = newOrder('monarchy', sim.year, 0.5);
+    return;
+  }
+
+  // --- Crisis
+  const claimant = rival || createIndividual(sim, s, 'rebel', { age: randInt(rng, [25, 50]) });
+  const usurped = !heir || rng() < (claimant.role === 'general' ? 0.6 : 0.35);
+  s.stats.shock += 0.25;
+  const causes = [deathId ? { kind: 'event', key: 'death_of_ruler', eventId: deathId }
+                          : { kind: 'condition', key: 'death_of_ruler' }];
+  if (!heir) causes.push({ kind: 'condition', key: 'no_heir' });
+  else if (heirAge < 16) causes.push({ kind: 'condition', key: 'child_heir' });
+  if (rival) causes.push({ kind: 'condition', key: claimant.role === 'general' ? 'ambitious_general' : 'rebellion' });
+
+  if (usurped) {
+    if (heir) killIndividual(sim, heir, 'deposed');
+    const house = enthrone(sim, s, claimant, { newDynasty: true });
+    if (s.order) s.order.legitimacy = 0.55; // a new dynasty must earn its right to rule
+    chronicle.record({ year: sim.year, type: 'succession_crisis', actors: [s.id], causes,
+      people: [dead.id, claimant.id, ...(heir ? [heir.id] : [])],
+      data: { outcome: 'usurped', dead: dead.id, claimant: claimant.id, heir: heir?.id ?? null, house: house.name } });
+  } else {
+    enthrone(sim, s, heir);
+    adjustLegitimacy(s, -0.15);
+    claimant.role = 'rebel';
+    claimant.roleSince = sim.year;
+    s.happiness = Math.max(0, s.happiness - 0.15);
+    chronicle.record({ year: sim.year, type: 'succession_crisis', actors: [s.id], causes,
+      people: [dead.id, heir.id, claimant.id],
+      data: { outcome: 'contested', dead: dead.id, claimant: claimant.id, heir: heir.id } });
+  }
+}
+
+/** A general with a string of victories may overthrow a weak or unpopular ruler */
+function tryCoup(sim, s, general, warId) {
+  if (general.died !== null || general.tally.won < 3 || general.id === s.rulerId) return;
+  const ruler = currentRuler(sim, s);
+  const republic = s.order?.type === 'republic';
+  if (!ruler && !republic) return;
+  // A weak ruler, an unhappy people or a discredited government invites a coup
+  const weak = (ruler && ruler.traits.charisma < 0.4) || s.happiness < 0.45 || (s.order?.legitimacy ?? 1) < 0.4;
+  if (!weak || sim.rng() > 0.3 * general.traits.ambition) return;
+  if (ruler) {
+    s.rulerId = null; // so the deposed ruler's death doesn't trigger a succession
+    killIndividual(sim, ruler, 'deposed');
+  }
+  const from = s.order?.type || 'monarchy';
+  const house = enthrone(sim, s, general, { newDynasty: true });
+  s.order = newOrder('military', sim.year, 0.65);
+  sim.chronicle.record({ year: sim.year, type: 'usurpation', actors: [s.id], people: [general.id, ...(ruler ? [ruler.id] : [])],
+    causes: [{ kind: 'event', key: 'victories', eventId: warId }],
+    data: { general: general.id, ruler: ruler ? ruler.id : null, won: general.tally.won, house: house.name, from } });
+}
+
+/** Leadership and faith shift happiness: charisma lifts, cruelty weighs, a young faith gives hope */
+function leadershipMood(sim, s) {
+  // The form of government, and whether people still believe in it
+  let mood = ORDERS[s.order?.type || 'band'].happiness + ((s.order?.legitimacy ?? 0.5) - 0.5) * 0.15;
+  const ruler = currentRuler(sim, s);
+  if (ruler) mood += (ruler.traits.charisma - 0.5) * 0.15 - Math.max(0, ruler.traits.cruelty - 0.5) * 0.2;
+  const faith = s.faithId && sim.faiths[s.faithId - 1];
+  if (faith && sim.year - faith.foundedYear < 50) mood += 0.05;
+  return mood;
+}
+
+/* ---------- faiths ---------- */
+
+const FAITH_NAMES = ['the Way of', 'the Teachings of', 'the Light of', 'the Covenant of', 'the Path of'];
+
+function foundFaith(sim, s, prophet) {
+  const faith = { id: sim.faiths.length + 1, founderId: prophet.id, foundedYear: sim.year, originId: s.id,
+                  name: `${FAITH_NAMES[Math.floor(sim.rng() * FAITH_NAMES.length)]} ${prophet.name}` };
+  sim.faiths.push(faith);
+  const replaces = s.faithId;
+  s.faithId = faith.id;
+  s.traits.pious = clamp01(s.traits.pious + 0.1);
+  s.happiness = clamp01(s.happiness + 0.1);
+  s.stats.shock *= 0.5;
+  const causes = recentTroubles(sim, s);
+  if (s.happiness < 0.45) causes.unshift({ kind: 'condition', key: 'despair', value: +s.happiness.toFixed(2) });
+  sim.chronicle.record({ year: sim.year, type: 'faith_founded', actors: [s.id], people: [prophet.id], causes,
+    data: { faithId: faith.id, replaces } });
+}
+
+/** Faiths spread to neighbours, faster while their prophet lives. Insular societies resist. */
+function spreadFaiths(sim) {
+  const { rng, chronicle } = sim;
+  for (const s of sim.societies) {
+    if (s.extinct || !s.faithId) continue;
+    const faith = sim.faiths[s.faithId - 1];
+    const founder = personById(sim, faith.founderId);
+    const preaching = founder.died === null ? 3 : 1;
+    for (const t of neighborSocieties(sim, s)) {
+      if (t.faithId === s.faithId) continue;
+      const p = 0.0025 * (0.3 + s.traits.pious) * preaching * (1 - t.traits.insular * 0.5) * (t.faithId ? 0.5 : 1);
+      if (rng() >= p) continue;
+      const from = t.faithId;
+      t.faithId = s.faithId;
+      chronicle.record({ year: sim.year, type: 'conversion', actors: [t.id, s.id],
+        data: { faithId: s.faithId, from } });
+    }
+  }
+}
+
+/* ---------- other roles ---------- */
+
+const SHIFTS = [
+  ['mercantile', 'trade and markets'], ['seafaring', 'the sea'], ['egalitarian', 'equality'],
+  ['curious', 'learning'], ['martial', 'martial glory'], ['pious', 'devotion'], ['insular', 'tradition'],
+];
+
+function culturalShift(sim, s, person) {
+  const options = SHIFTS.filter(([t]) => t !== 'seafaring' || s.knowledge.boats);
+  const [trait, label] = options[Math.floor(sim.rng() * options.length)];
+  s.traits[trait] = clamp01(s.traits[trait] + 0.15);
+  sim.chronicle.record({ year: sim.year, type: 'cultural_shift', actors: [s.id], people: [person.id],
+    data: { trait, label } });
+}
+
+/* ---------- the yearly phase ---------- */
+
+function individualsPhase(sim) {
+  const { rng, chronicle } = sim;
+
+  // Ageing and natural death
+  for (const ind of [...sim.living]) {
+    const s = byId(sim, ind.societyId);
+    if (s.extinct) { killIndividual(sim, ind, 'fell_with_people'); continue; }
+    const band = Math.min(AGE_BANDS - 1, Math.floor((sim.year - ind.born) / AGE_BAND_YEARS));
+    if (rng() < BASE_MORTALITY[band] + (s.stats.pressure > 1.1 ? 0.01 : 0)) killIndividual(sim, ind, 'natural');
+  }
+
+  for (const s of sim.societies) {
+    if (s.extinct) continue;
+    const pop = totalPopulation(s);
+    s.stats.commander = livingWith(sim, s, 'general') ? 1.3 : 1;
+
+    // A settled society that grows large enough gets its first ruler and dynasty
+    if (!s.rulerId && s.lifestyle === 'settled' && pop >= 400 && s.order?.type === 'chiefdom') {
+      const ruler = createIndividual(sim, s, 'ruler', { age: randInt(rng, [25, 45]) });
+      const house = enthrone(sim, s, ruler, { newDynasty: true });
+      s.order = newOrder('monarchy', sim.year, 0.8);
+      chronicle.record({ year: sim.year, type: 'dynasty_founded', actors: [s.id], people: [ruler.id],
+        causes: [{ kind: 'condition', key: 'growing_society', value: Math.round(pop) }], data: { house: house.name } });
+    }
+    if (pop < 150) continue;
+
+    const misery = Math.max(0, 0.5 - s.happiness) * 2 + s.stats.shock;
+    if (!livingWith(sim, s, 'prophet') && rng() < 0.0012 * (0.3 + s.traits.pious) * (1 + 4 * misery)) {
+      foundFaith(sim, s, createIndividual(sim, s, 'prophet'));
+    }
+    if (s.happiness > 0.5 && pop > 300 && rng() < 0.0012) {
+      culturalShift(sim, s, createIndividual(sim, s, 'trendsetter'));
+    }
+    if (s.happiness < 0.35 && pop >= 200 && !livingWith(sim, s, 'rebel') && rng() < 0.01) {
+      createIndividual(sim, s, 'rebel');
+    }
+    // A rebel who never gets a chance to lead gives up after a generation
+    const rebel = livingWith(sim, s, 'rebel');
+    if (rebel && sim.year - rebel.roleSince > 25 && s.happiness > 0.4) rebel.role = 'chief';
+  }
+
+  spreadFaiths(sim);
+}
+
+return { createIndividual, personById, fullName, livingWith, currentRuler, endDynasty, enthrone, killIndividual, tryCoup, leadershipMood, individualsPhase };
+})();
+
+// ---- src/conflict.js
+const __src_conflict_js = (() => {
+/** Contact and war */
+const { orderOf, adjustLegitimacy } = __src_orderTypes_js;
+const { FIGHTING_AGE, randInt } = __src_util_js;
+const { neighbors } = __src_world_js;
+const { territoryCells } = __src_society_js;
+const { createIndividual, currentRuler, killIndividual, livingWith, tryCoup } = __src_individuals_js;
+const { addGrievance, endSociety, getRelation, grievanceOf, killFraction, learnFrom, movePeople, neighborSocieties, setRelation, treeKinship } = __src_relations_js;
+
+function militaryStrength(s) {
+  const fighters = s.cohorts.male.reduce((a, v, i) => a + (FIGHTING_AGE(i) ? v : 0), 0);
+  let tech = 1;
+  if (s.knowledge.copperWorking) tech *= 1.2;
+  if (s.knowledge.bronzeWorking) tech *= 1.4;
+  if (s.knowledge.ironWorking) tech *= 1.3;
+  if (s.knowledge.animalHusbandry) tech *= 1.1;
+  // morale matters; a living general (stats.commander) adds 30 %
+  return fighters * (0.6 + s.traits.martial) * tech * (0.5 + s.happiness) * (s.stats.commander || 1) * orderOf(s).military;
+}
+
+/** Neighbours get to know each other; some of them go to war. */
+function conflictPhase(sim) {
+  const { rng, chronicle } = sim;
+  const order = sim.societies.filter(s => !s.extinct);
+  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+
+  for (const a of order) {
+    if (a.extinct || a.memory.lastWarYear === sim.year) continue;
+    for (const d of neighborSocieties(sim, a)) {
+      let rel = getRelation(sim, a.id, d.id);
+      if (!rel) {
+        const kinship = treeKinship(sim, a, d);
+        rel = setRelation(sim, a.id, d.id, { kinship, trust: 0.4, grievance: {}, since: sim.year, origin: 'contact' });
+        if (kinship < 0.1) chronicle.record({ year: sim.year, type: 'contact', actors: [a.id, d.id] });
+      }
+      if (d.memory.lastWarYear === sim.year) continue;
+      if (rel.truceUntil > sim.year) continue; // a truce holds after every war
+
+      const A = militaryStrength(a);
+      const D = militaryStrength(d) * (d.lifestyle === 'settled' ? 1.25 : 1); // defenders' advantage
+      const grudge = grievanceOf(rel, a.id);
+      // Land hunger means real hunger: well above carrying capacity, not just living at it
+      const hungry = Math.max(0, a.stats.pressure - 1.1);
+      let p = 0.0005 + a.traits.martial * 0.004 + grudge * 0.02 +
+              Math.min(0.01, hungry * 0.05) + (a.happiness < 0.4 ? 0.004 : 0);
+      // War weariness: a people exhausted by recent wars has little appetite for another
+      p *= 1 - (a.stats.weariness || 0);
+      // Rulers tilt the odds: ambitious and cruel ones start more wars
+      const ruler = currentRuler(sim, a);
+      if (ruler) p *= 0.7 + ruler.traits.ambition * 0.6 + ruler.traits.cruelty * 0.2;
+      // Faith: shared faith restrains, different faiths give zealots a cause
+      const holy = a.faithId && d.faithId && a.faithId !== d.faithId && a.traits.pious > 0.6;
+      if (a.faithId && a.faithId === d.faithId) p *= 0.6;
+      else if (holy) p += 0.0006 * a.traits.pious * (ruler ? 1 + ruler.traits.zeal : 1) * orderOf(a).holyWar;
+      // The form of government, and its vigour: young, confident orders expand; old ones stagnate
+      p *= orderOf(a).war * (0.6 + 0.8 * (a.order?.legitimacy ?? 0.5));
+      p *= Math.min(2, A / Math.max(D, 1));          // rarely attack someone stronger
+      p *= (1 - rel.kinship * 0.8) * (1 - rel.trust * 0.5);
+      if (rng() >= p) continue;
+
+      const causes = [];
+      const previous = chronicle.lastBetween('war', a.id, d.id);
+      if (previous) causes.push({ kind: 'event', key: 'previous_war', eventId: previous.id });
+      if (grudge > 0.2) causes.push({ kind: 'condition', key: 'grievance', value: +grudge.toFixed(2) });
+      if (hungry > 0) causes.push({ kind: 'condition', key: 'land_hunger' });
+      if (a.traits.martial > 0.5) causes.push({ kind: 'condition', key: 'martial_culture' });
+      if (a.happiness < 0.4) causes.push({ kind: 'condition', key: 'unrest_at_home' });
+      if (ruler && ruler.traits.ambition > 0.7) causes.push({ kind: 'condition', key: 'ambitious_ruler' });
+      if (holy) causes.push({ kind: 'condition', key: 'holy_war' });
+      if (!causes.length) causes.push({ kind: 'condition', key: A > D * 1.5 ? 'opportunity' : 'border_dispute' });
+      wageWar(sim, a, d, A, D, causes);
+      break; // one war per society per year
+    }
+  }
+}
+
+function wageWar(sim, a, d, A, D, causes) {
+  const { rng, world, chronicle } = sim;
+  // Who leads each side: a general (one may rise to the occasion) and, if ambitious, the ruler
+  const leaders = {};
+  for (const side of [a, d]) {
+    let g = livingWith(sim, side, 'general');
+    if (!g && rng() < 0.2 * (0.5 + side.traits.martial)) g = createIndividual(sim, side, 'general', { age: randInt(rng, [22, 40]) });
+    const r = currentRuler(sim, side);
+    leaders[side.id] = [g, r && r.traits.ambition > 0.6 ? r : null].filter(Boolean);
+    leaders[side.id].forEach(x => x.tally.wars++);
+  }
+  const aWins = rng() < A / (A + D);
+  const w = aWins ? a : d, l = aWins ? d : a;
+  const losses = {
+    [w.id]: Math.round(killFraction(w, 0.05 + rng() * 0.08, FIGHTING_AGE, ['male'])),
+    [l.id]: Math.round(killFraction(l, 0.15 + rng() * 0.2, FIGHTING_AGE, ['male']) + killFraction(l, 0.02 + rng() * 0.03)),
+  };
+  w.stats.shock += 0.05;
+  l.stats.shock += 0.2;
+
+  // A victorious attacker takes land (settled) or captives (nomads)
+  let cellsTaken = 0;
+  if (aWins && a.lifestyle === 'settled' && d.lifestyle === 'settled') {
+    const mine = new Set(a.territory);
+    const border = territoryCells(d, world).filter(c => neighbors(world, c).some(n => mine.has(n.id)) &&
+                                                       (c.id !== d.capital || d.territory.length === 1));
+    const take = border.slice(0, 1 + (rng() < 0.4 ? 1 : 0));
+    const before = d.territory.length;
+    for (const c of take) { c.ownerId = a.id; a.territory.push(c.id); }
+    d.territory = d.territory.filter(id => !take.some(c => c.id === id));
+    if (take.length) movePeople(d, a, (take.length / before) * 0.8); // people come with the land
+    cellsTaken = take.length;
+  } else if (aWins) {
+    movePeople(d, a, 0.05);
+  }
+
+  const rel = getRelation(sim, a.id, d.id);
+  addGrievance(rel, l.id, 0.3);
+  addGrievance(rel, w.id, -0.1);
+  rel.trust = Math.max(0, rel.trust - 0.2);
+  a.memory.lastWarYear = d.memory.lastWarYear = sim.year;
+  rel.truceUntil = sim.year + 10 + Math.floor(rng() * 16); // 10–25 years of truce between these two
+  // Both sides grow weary of war (losers more); it fades over a generation (sim.js)
+  w.stats.weariness = Math.min(0.9, (w.stats.weariness || 0) + 0.15);
+  adjustLegitimacy(w, 0.03); // victory lends a government prestige; defeat costs it
+  adjustLegitimacy(l, -0.05);
+  l.stats.weariness = Math.min(0.9, (l.stats.weariness || 0) + 0.3);
+
+  leaders[w.id].forEach(x => x.tally.won++);
+  w.traits.martial = Math.min(1, w.traits.martial + 0.01); // victory breeds a martial culture (it fades in peace, see sim.js)
+  // Leaders may fall in battle (losers more often)
+  const fallen = [...leaders[w.id].filter(() => rng() < 0.06), ...leaders[l.id].filter(() => rng() < 0.15)];
+
+  const warId = chronicle.record({ year: sim.year, type: 'war', actors: [a.id, d.id], cells: [a.capital, d.capital],
+    causes, people: [...leaders[a.id], ...leaders[d.id]].map(x => x.id),
+    data: { attacker: a.id, winner: w.id, losses, cellsTaken, fallen: fallen.map(x => x.id),
+            leaders: { [a.id]: leaders[a.id].map(x => x.id), [d.id]: leaders[d.id].map(x => x.id) } } });
+  for (const x of fallen) killIndividual(sim, x, 'battle');
+
+  // A defeated defender may produce a martyr, whose death hardens the grudge
+  if (aWins && rng() < 0.1) {
+    const martyr = createIndividual(sim, d, 'martyr');
+    killIndividual(sim, martyr, 'martyred');
+    addGrievance(rel, d.id, 0.2);
+    d.happiness = Math.min(1, d.happiness + 0.1);
+    d.traits.pious = Math.min(1, d.traits.pious + 0.05);
+    chronicle.record({ year: sim.year, type: 'martyrdom', actors: [d.id, a.id], people: [martyr.id],
+      causes: [{ kind: 'event', key: 'war', eventId: warId }] });
+  }
+
+  const crushed = aWins && militaryStrength(l) < 0.3 * militaryStrength(w) && rng() < 0.5;
+  if (l.territory.length === 0 || crushed) {
+    leaders[w.id].forEach(x => x.tally.conquests++);
+    adjustLegitimacy(w, 0.06);
+    annex(sim, w, l, warId);
+  }
+  const general = livingWith(sim, w, 'general');
+  if (general) tryCoup(sim, w, general, warId);
+}
+
+/** The loser is absorbed: most of its people and all its land go to the winner */
+function annex(sim, w, l, warId) {
+  const absorbed = movePeople(l, w, 0.7);
+  for (const id of l.territory) { sim.world.cells[id].ownerId = w.id; w.territory.push(id); }
+  if (w.lifestyle === 'nomadic' && l.lifestyle === 'settled') w.lifestyle = 'settled'; // conquerors settle down
+  l.territory = [];
+  const learned = learnFrom(sim, w, l, 0.6);
+  sim.chronicle.record({ year: sim.year, type: 'conquest', actors: [w.id, l.id],
+    causes: [{ kind: 'event', key: 'war', eventId: warId }], data: { absorbed: Math.round(absorbed), learned } });
+  endSociety(sim, l, 'conquered', [w]);
+}
+
+return { militaryStrength, conflictPhase, wageWar, annex };
+})();
+
+// ---- src/travel.js
+const __src_travel_js = (() => {
+/**
+ * Travel: where a society can get to.
+ *
+ * By land, people walk from cell to neighbouring land cell — so a strait or a lake stops them.
+ * By sea, a society that knows Boats can hop across a couple of ocean cells; one that knows
+ * Sailing can cross open water and reach islands and other continents.
+ */
+const { BIOMES, neighbors } = __src_world_js;
+
+/** How many ocean cells a society can cross */
+function seaRange(s) {
+  const k = s.knowledge;
+  if (k.sailing && !k.sailing.suppressed) return 7;
+  if (k.boats && !k.boats.suppressed) return 2;
+  return 0;
+}
+
+/**
+ * Land cells reachable from a society's territory.
+ * @returns {Map<number, {steps:number, bySea:boolean}>} cell id → how it is reached
+ *   (cells reachable both ways are marked as by land)
+ */
+function reachable(world, s, landSteps, { sea = true } = {}) {
+  const out = new Map();
+  const home = s.territory.map(id => world.cells[id]);
+
+  // Over land: breadth-first through habitable land cells
+  let frontier = home;
+  const seen = new Set(s.territory);
+  for (let step = 1; step <= landSteps && frontier.length; step++) {
+    const next = [];
+    for (const c of frontier) {
+      for (const n of neighbors(world, c)) {
+        if (seen.has(n.id) || !BIOMES[n.biome].habitable) continue;
+        seen.add(n.id);
+        out.set(n.id, { steps: step, bySea: false });
+        next.push(n);
+      }
+    }
+    frontier = next;
+  }
+
+  // Over sea: from the society's coast, through ocean cells, landing on any shore
+  const range = sea ? seaRange(s) : 0;
+  if (range > 0) {
+    let waves = [];
+    const wet = new Set();
+    for (const c of home) {
+      if (!c.coastal) continue;
+      for (const n of neighbors(world, c)) if (n.biome === 'ocean' && !wet.has(n.id)) { wet.add(n.id); waves.push(n); }
+    }
+    for (let step = 1; step <= range && waves.length; step++) {
+      const next = [];
+      for (const w of waves) {
+        for (const n of neighbors(world, w)) {
+          if (n.biome === 'ocean') {
+            if (!wet.has(n.id)) { wet.add(n.id); next.push(n); }
+          } else if (BIOMES[n.biome].habitable && !seen.has(n.id) && !out.has(n.id)) {
+            out.set(n.id, { steps: step, bySea: true });
+          }
+        }
+      }
+      waves = next;
+    }
+  }
+  return out;
+}
+
+/**
+ * Societies a society can reach by sea (for trade and contact). Land neighbours are handled
+ * separately by relations.neighborSocieties.
+ */
+function seaNeighbors(sim, s) {
+  if (seaRange(s) === 0) return [];
+  const ids = new Set();
+  for (const [id, how] of reachable(sim.world, s, 0)) {
+    const owner = sim.world.cells[id].ownerId;
+    if (how.bySea && owner !== null && owner !== s.id) ids.add(owner);
+  }
+  return [...ids].map(id => sim.societies.find(x => x.id === id)).filter(x => x && !x.extinct);
+}
+
+return { seaRange, reachable, seaNeighbors };
+})();
+
+// ---- src/growth.js
+const __src_growth_js = (() => {
+/** Growth: splitting (mostly nomads) and expansion (settled societies) */
+const { reachable } = __src_travel_js;
+const { BIOMES, dist, neighbors } = __src_world_js;
+const { cellCapacity, setNomadRange, territoryCells, totalPopulation } = __src_society_js;
+const { spawnChild } = __src_relations_js;
+
+/** How attractive a free cell is as a new home for a group that knows what `knower` knows */
+function homeScore(cell, knower, world) {
+  const free = [cell, ...neighbors(world, cell).filter(c => BIOMES[c.biome].habitable && c.ownerId === null)];
+  return free.reduce((sum, c) => sum + cellCapacity(c, knower), 0);
+}
+
+/**
+ * Part of a society leaves to found a new, related society.
+ * Returns the new society, or null when nowhere suitable is free (the pressure then stays,
+ * which is where famine, unrest and war come from).
+ * @param {'overpopulation'|'band_too_large'|'internal_conflict'} reason
+ */
+function trySplit(sim, parent, reason, extraCauses = [], people = []) {
+  const { world, rng, chronicle } = sim;
+  const pop = totalPopulation(parent);
+  if (pop < 80) return null;
+
+  const reach = parent.lifestyle === 'nomadic' ? 4 : 3;
+  let share = 0.25 + rng() * 0.15; // 25–40 % leave
+  // Colonists sail in small parties (60–200 people), however large the mother society
+  if (reason === 'colonization') share = Math.min(share, (60 + rng() * 140) / pop);
+  // Where they can get to: by land, and over water if they have boats or ships.
+  // Colonists (reason 'colonization') only go by sea.
+  const routes = reachable(world, parent, reason === 'colonization' ? 0 : reach);
+  const candidates = [...routes.keys()].map(id => world.cells[id])
+    .filter(c => c.ownerId === null && c.effects.devastated === 0);
+  if (!candidates.length) return null;
+  const best = candidates.sort((a, b) => homeScore(b, parent, world) - homeScore(a, parent, world))[0];
+  // The new home must feed the leavers with room to grow
+  if (homeScore(best, parent, world) < pop * share * 1.5 || pop * share < 40) return null;
+
+  const conflict = reason === 'internal_conflict';
+  const child = spawnChild(sim, parent, {
+    cellId: best.id, frac: share,
+    weight: i => (i >= 3 && i <= 6 ? 1.6 : i <= 2 ? 1 : i >= 10 ? 0.3 : 0.8), // mostly young adults leave
+    relation: { kinship: 1, trust: conflict ? 0.3 : 0.7, grievance: conflict ? 0.4 : 0.05, origin: 'parent-child' },
+  });
+  child.traits.insular = Math.max(0, child.traits.insular - 0.05);
+  // Farmers settle at once if the new land supports it; otherwise they roam
+  if (child.knowledge.agriculture && cellCapacity(best, child) > 150) {
+    child.lifestyle = 'settled';
+    best.ownerId = child.id;
+    child.territory = [best.id];
+  } else {
+    setNomadRange(child, world);
+  }
+  parent.stats.yearsUnderPressure = 0;
+
+  const famine = chronicle.lastOf('famine', parent.id, sim.year - 10);
+  // Crossing water makes it a voyage; reaching another landmass makes it an overseas colony
+  const bySea = routes.get(best.id).bySea;
+  const overseas = bySea && best.landmass !== world.cells[parent.capital].landmass;
+  chronicle.record({
+    year: sim.year, type: bySea ? 'voyage' : 'split', people, actors: [parent.id, child.id], cells: [parent.capital, best.id],
+    causes: [{ kind: 'condition', key: reason, value: reason === 'band_too_large' ? Math.round(pop) : +parent.stats.pressure.toFixed(2) },
+             ...(famine && !conflict ? [{ kind: 'event', key: 'famine', eventId: famine.id }] : []),
+             ...extraCauses],
+    data: { leavers: Math.round(totalPopulation(child)), to: `${best.x},${best.y} ${best.biome}`, overseas,
+            landmass: best.landmass, landmassKind: world.landmasses[best.landmass].kind },
+  });
+  return child;
+}
+
+/**
+ * Settled societies grow by claiming the best free cell next to their land.
+ * Consecutive claims are merged into one 'expansion' event.
+ */
+function tryExpand(sim, s) {
+  const { world, chronicle } = sim;
+  const owned = new Set(s.territory);
+  let best = null, bestCap = 0;
+  for (const c of territoryCells(s, world)) {
+    for (const n of neighbors(world, c)) {
+      if (owned.has(n.id) || n.ownerId !== null || !BIOMES[n.biome].habitable) continue;
+      const cap = cellCapacity(n, s);
+      if (cap > bestCap) { best = n; bestCap = cap; }
+    }
+  }
+  if (!best || bestCap < 30) return false;
+  best.ownerId = s.id;
+  s.territory.push(best.id);
+
+  const last = chronicle.lastOf('expansion', s.id);
+  if (last && last.data.until >= sim.year - 15) {
+    last.data.until = sim.year;
+    last.data.gained++;
+    last.data.size = s.territory.length;
+    last.cells.push(best.id);
+  } else {
+    chronicle.record({ year: sim.year, type: 'expansion', actors: [s.id], cells: [best.id],
+      causes: [{ kind: 'condition', key: 'overpopulation', value: +s.stats.pressure.toFixed(2) }],
+      data: { gained: 1, size: s.territory.length, until: sim.year } });
+  }
+  return true;
+}
+
+return { homeScore, trySplit, tryExpand };
+})();
+
+// ---- src/disasters.js
+const __src_disasters_js = (() => {
+/** Natural disasters */
+const { reachable } = __src_travel_js;
+const { byId, randInt } = __src_util_js;
+const { BIOMES, dist } = __src_world_js;
+const { setNomadRange } = __src_society_js;
+const { endSociety, killFraction } = __src_relations_js;
+const { homeScore } = __src_growth_js;
+
+/**
+ * Each land cell rolls each hazard every year: chance = cell.hazards[kind] * scale.
+ * radius: cells around the centre that are hit. lethality: share of people killed in hit cells.
+ */
+const DISASTERS = {
+  drought:    { label: 'A drought',            scale: 0.012, radius: 2, lethality: 0,    duration: [3, 6] },
+  flood:      { label: 'A flood',              scale: 0.05, radius: 0, lethality: 0.06 },
+  storm:      { label: 'A great storm',        scale: 0.04, radius: 1, lethality: 0.03, coastalOnly: true },
+  earthquake: { label: 'An earthquake',        scale: 0.15, radius: 1, lethality: 0.08 },
+  volcano:    { label: 'A volcanic eruption',  scale: 0.15, radius: 1, lethality: 0.08, centreLethality: 0.6, devastate: [15, 40] },
+};
+
+function rollDisasters(sim) {
+  for (const c of sim.world.cells) {
+    if (c.biome === 'ocean') continue;
+    for (const [kind, d] of Object.entries(DISASTERS)) {
+      if (sim.rng() < c.hazards[kind] * d.scale) applyDisaster(sim, kind, c);
+    }
+  }
+}
+
+function applyDisaster(sim, kind, centre) {
+  const { world, rng, chronicle } = sim;
+  const d = DISASTERS[kind];
+  const area = world.cells.filter(c => c.biome !== 'ocean' && dist(c, centre) <= d.radius && (!d.coastalOnly || c.coastal));
+  const hitBySociety = new Map();
+  for (const c of area) {
+    if (kind === 'drought') c.effects.drought = Math.max(c.effects.drought, randInt(rng, d.duration));
+    if (c.ownerId !== null) {
+      if (!hitBySociety.has(c.ownerId)) hitBySociety.set(c.ownerId, []);
+      hitBySociety.get(c.ownerId).push(c);
+    }
+  }
+  let devastated = false;
+  if (d.devastate) {
+    centre.effects.devastated = randInt(rng, d.devastate);
+    centre.soil.current = 0.05;
+    centre.soil.base = Math.min(1, centre.soil.base + 0.15); // volcanic soil is fertile — later
+    devastated = true;
+  }
+  if (!hitBySociety.size) return null; // nobody lives there: not recorded in history
+
+  const deaths = {};
+  let significant = devastated;
+  for (const [id, cells] of hitBySociety) {
+    const s = byId(sim, id);
+    if (!s || s.extinct) continue;
+    const share = cells.length / s.territory.length; // rough share of people living in the hit area
+    if (kind === 'drought' && share >= 0.5) significant = true; // only droughts covering most of a society's land are history
+    let lethality = d.lethality * share * (0.5 + rng());
+    if (d.centreLethality && cells.includes(centre)) lethality += d.centreLethality / s.territory.length;
+    const killed = killFraction(s, lethality);
+    deaths[id] = Math.round(killed);
+    s.stats.shock += Math.min(0.4, lethality * 2) + (kind === 'drought' ? 0.05 : 0);
+    if (lethality > 0.02) significant = true;
+  }
+  if (!significant) return null;
+
+  const evId = chronicle.record({
+    year: sim.year, type: 'disaster', actors: [...hitBySociety.keys()], cells: [centre.id],
+    data: { kind, deaths, devastated },
+  });
+  if (devastated && centre.ownerId !== null) loseCell(sim, byId(sim, centre.ownerId), centre, evId);
+  return evId;
+}
+
+/** A society loses a cell it can no longer live on. If that was its only home it must flee or end. */
+function loseCell(sim, s, cell, causeEventId) {
+  const { world } = sim;
+  cell.ownerId = null;
+  s.territory = s.territory.filter(id => id !== cell.id);
+  if (s.capital !== cell.id) return;
+  if (s.territory.length) { s.capital = s.territory[0]; return; }
+  // Homeless: look for refuge nearby
+  // Where can they flee? (land within 4 steps of the lost home, or over water if they have boats)
+  const routes = reachable(world, { ...s, territory: [cell.id] }, 4);
+  const refuge = world.cells
+    .filter(c => c.ownerId === null && c.effects.devastated === 0 && routes.has(c.id))
+    .sort((a, b) => homeScore(b, s, world) - homeScore(a, s, world))[0];
+  if (refuge) {
+    s.capital = refuge.id;
+    s.lifestyle = 'nomadic';
+    setNomadRange(s, world);
+    sim.chronicle.record({ year: sim.year, type: 'refuge', actors: [s.id], cells: [cell.id, refuge.id],
+      causes: [{ kind: 'event', key: 'disaster', eventId: causeEventId }],
+      data: { to: `${refuge.x},${refuge.y} ${refuge.biome}` } });
+  } else {
+    sim.chronicle.record({ year: sim.year, type: 'extinction', actors: [s.id],
+      causes: [{ kind: 'event', key: 'disaster', eventId: causeEventId }] });
+    endSociety(sim, s, 'disaster');
+  }
+}
+
+return { DISASTERS, rollDisasters, applyDisaster, loseCell };
+})();
+
+// ---- src/importance.js
+const __src_importance_js = (() => {
+/**
+ * How much an event matters to the story, so a reader can follow the big picture:
+ *   3 = major (empires fall, faiths are born, firsts in the world)
+ *   2 = notable (wars, splits, crises)
+ *   1 = minor (small disasters, routine deaths, border growth)
+ */
+
+const BASE = {
+  founding: 3, settlement: 3, conquest: 3, faith_founded: 3, secession: 3, dissolution: 3,
+  extinction: 3, usurpation: 3, new_order: 3,
+  split: 2, war: 2, discovery: 2, contact: 2, conversion: 2, dynasty_founded: 2,
+  succession_crisis: 2, martyrdom: 2, refuge: 2, famine: 2,
+  voyage: 2, trade_route: 2,
+  migration: 1, expansion: 1, knowledge_lost: 1, disaster: 1, ruler_death: 1, learned: 1,
+  prophet_death: 1, cultural_shift: 1,
+};
+
+const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
+
+/** Importance of one event (1–3). `firstInWorld` marks a first: first discovery of a skill, first trade between two landmasses. */
+function importance(e, firstInWorld = false) {
+  let v = BASE[e.type] ?? 1;
+  switch (e.type) {
+    case 'discovery':  if (firstInWorld) v = 3; break;
+    case 'trade_route': if (!firstInWorld) v = 1; break; // only the first link between two landmasses is notable
+    case 'famine':     if (e.data.deaths < 150) v = 1; break;
+    case 'disaster':   if (e.data.devastated || sum(e.data.deaths) > 150) v = 2; break;
+    case 'split':      if (e.data.leavers < 100) v = 1; break;
+    case 'voyage':     if (e.data.overseas) v = 3; break;
+    case 'learned':    if (e.data.tags.some(t => ['bronzeWorking', 'ironWorking', 'writing', 'sailing', 'agriculture'].includes(t))) v = 2; break;
+    case 'secession':  if (e.data.people < 500) v = 2; break;
+    case 'expansion':  if (e.data.gained >= 10) v = 2; break;
+    case 'war':        if (sum(e.data.losses) < 60) v = 1; break;
+    case 'ruler_death': if (e.data.reign >= 40 || e.data.cause === 'battle') v = 2; break;
+    case 'prophet_death': if (e.data.followers >= 3) v = 2; break;
+  }
+  return v;
+}
+
+/** Sets e.importance on every event in the chronicle (and e.data.firstInWorld on first discoveries). */
+function annotateImportance(chronicle) {
+  const discovered = new Set();
+  const routes = new Set(); // landmass pairs already linked by trade
+  for (const e of chronicle.events) {
+    let first = false;
+    if (e.type === 'discovery') { first = !discovered.has(e.data.tag); discovered.add(e.data.tag); }
+    if (e.type === 'trade_route') { const k = e.data.landmasses.join('-'); first = !routes.has(k); routes.add(k); }
+    if (e.type === 'discovery' && first) e.data.firstInWorld = true;
+    e.importance = importance(e, first);
+  }
+}
+
+return { importance, annotateImportance };
+})();
+
+// ---- src/narrate.js
+const __src_narrate_js = (() => {
+/** Turns chronicle events into readable sentences */
+const { listNames } = __src_util_js;
+const { TECH } = __src_tech_js;
+const { DISASTERS } = __src_disasters_js;
+
+/**
+ * Turn an event into a readable line. Each society could later get its own biased version.
+ * Every narrator gets (event, n, x): n(id) names a society; x.p(id) names a person, x.f(id) a faith.
+ * Narration happens when the history is read, so people carry the epithets they earned later.
+ */
+const NARRATE = {
+  founding:       (e, n) => `${n(e.actors[0])} appear as a band of ${e.data.population} nomads.`,
+  discovery:      (e, n, x) => e.data.inventor
+    ? `${x.p(e.data.inventor)} of the ${n(e.actors[0])} invents ${TECH[e.data.tag].name}.`
+    : `${n(e.actors[0])} discover ${TECH[e.data.tag].name}.`,
+  knowledge_lost: (e, n) => `${n(e.actors[0])} have forgotten ${listNames(e.data.tags.map(t => TECH[t].name))}.`,
+  famine:         (e, n) => `Famine strikes ${n(e.actors[0])}` +
+                            (e.data.until > e.year ? `, lasting until year ${e.data.until}` : '') +
+                            `; about ${e.data.deaths} perish.`,
+  migration:      (e, n) => `${n(e.actors[0])} migrate from (${e.data.from}) to (${e.data.to}).`,
+  settlement:     (e, n) => `${n(e.actors[0])} settle down to farm.`,
+  split:          (e, n, x) => `${e.data.leavers} people leave the ${n(e.actors[0])} and found the ${n(e.actors[1])} at (${e.data.to})` +
+                               (e.people.length ? `, led by ${x.p(e.people[0])}.` : '.'),
+  extinction:     (e, n) => `The last of the ${n(e.actors[0])} die out or scatter.`,
+  expansion:      (e, n) => `The ${n(e.actors[0])} claim new land` +
+                            (e.data.until > e.year ? ` until year ${e.data.until}` : '') +
+                            ` (+${e.data.gained}, now ${e.data.size} cells).`,
+  contact:        (e, n) => `The ${n(e.actors[0])} meet the ${n(e.actors[1])}` +
+                            (e.data?.bySea ? ' across the sea' : '') + '; any shared ancestry is long forgotten.',
+  voyage:         (e, n, x) => `${e.data.leavers} settlers sail from the ${n(e.actors[0])} ` +
+                               (e.data.overseas ? `to ${e.data.landmassKind === 'continent' ? 'a distant continent' : 'an island'} ` : 'across the water ') +
+                               `and found the ${n(e.actors[1])} at (${e.data.to})` + (e.people.length ? `, led by ${x.p(e.people[0])}.` : '.'),
+  trade_route:    (e, n) => `Ships begin to trade between the ${n(e.actors[0])} and the ${n(e.actors[1])}.`,
+  learned:        (e, n) => `The ${n(e.actors[0])} learn ${listNames(e.data.tags.map(t => TECH[t].name))} from the ${n(e.actors[1])}` +
+                            (e.data.bySea ? ' by sea.' : '.'),
+  war:            (e, n, x) => {
+    const [a, d] = e.actors;
+    const deaths = Object.values(e.data.losses).reduce((s, v) => s + v, 0);
+    const led = id => (e.data.leaders?.[id]?.length ? ` (led by ${listNames(e.data.leaders[id].map(x.p))})` : '');
+    const f = e.data.fallen || [];
+    const fallen = f.length ? ` ${listNames(f.map(x.p))} ${f.length === 1 ? 'falls' : 'fall'} in battle.` : '';
+    return `The ${n(a)}${led(a)} attack the ${n(d)}${led(d)}; ` +
+      (e.data.winner === a ? `the ${n(a)} win` + (e.data.cellsTaken ? ` and take ${e.data.cellsTaken} cell(s)` : '')
+                           : 'the attack is repelled') + `. About ${deaths} die.` + fallen;
+  },
+  conquest:       (e, n) => `The ${n(e.actors[1])} are conquered by the ${n(e.actors[0])}; ${e.data.absorbed} people are absorbed` +
+                            (e.data.learned.length ? `, and the conquerors learn ${listNames(e.data.learned.map(t => TECH[t].name))}` : '') + '.',
+  disaster:       (e, n) => {
+    const deaths = Object.values(e.data.deaths).reduce((x, y) => x + y, 0);
+    return `${DISASTERS[e.data.kind].label} strikes the ${listNames(e.actors.map(n))}` +
+      (deaths ? `; about ${deaths} die` : '') + (e.data.devastated ? '; the land is left uninhabitable' : '') + '.';
+  },
+  secession:      (e, n, x) => `The ${n(e.actors[1])} break away from the ${n(e.actors[0])}` +
+                               (e.people.length ? ` under ${x.p(e.people[0])}` : '') +
+                               `, taking ${e.data.cells} cell(s) and ${e.data.people} people.`,
+  dissolution:    (e, n, x) => `The ${n(e.actors[0])} fall apart` +
+                               (e.people.length ? ` in a revolt led by ${x.p(e.people[0])}` : '') +
+                               `; their people join the ${listNames(e.actors.slice(1).map(n))}.`,
+  refuge:         (e, n) => `The ${n(e.actors[0])} lose their home and wander as refugees to (${e.data.to}).`,
+
+  // --- Notable individuals
+  dynasty_founded:   (e, n, x) => `${x.p(e.people[0])} becomes the first ruler of the ${n(e.actors[0])}, founding the ${e.data.house}.`,
+  ruler_death:       (e, n, x) => `${x.p(e.people[0])}, ${e.data.title || 'ruler'} of the ${n(e.actors[0])}, ` +
+                                  (e.data.cause === 'battle' ? 'falls in battle' : 'dies') + ` after a ${e.data.reign}-year reign.`,
+  succession_crisis: (e, n, x) => e.data.outcome === 'usurped'
+    ? `${e.data.heir ? `Brushing aside the heir ${x.p(e.data.heir)}, ` : `With no heir to follow ${x.p(e.data.dead)}, `}` +
+      `${x.p(e.data.claimant)} seizes power over the ${n(e.actors[0])} and founds the ${e.data.house}.`
+    : `The death of ${x.p(e.data.dead)} divides the ${n(e.actors[0])}: ${x.p(e.data.heir)} takes the throne, ` +
+      `but ${x.p(e.data.claimant)} refuses to yield.`,
+  usurpation:        (e, n, x) => `${x.p(e.data.general)}, victor of ${e.data.won} wars, overthrows ` +
+                                  (e.data.ruler ? x.p(e.data.ruler) : `the ${e.data.from || 'government'}`) +
+                                  ` and rules the ${n(e.actors[0])} by force, founding the ${e.data.house}.`,
+  new_order:         (e, n, x) => {
+    const s = n(e.actors[0]), lead = x.p(e.data.leader), dep = e.data.deposed ? x.p(e.data.deposed) : null;
+    switch (e.data.to) {
+      case 'empire':    return `${lead} proclaims the ${s} an empire.`;
+      case 'theocracy': return `The prophet ${lead} takes power${dep ? `, deposing ${dep}` : ''}: the ${s} become a theocracy.`;
+      case 'republic':  return `${lead} leads a revolution${dep ? ` against ${dep}` : ''}: the ${s} become a republic.`;
+      case 'military':  return `General ${lead} ends the ${e.data.from} of the ${s} and rules by force.`;
+      default:          return `${lead} ends the ${e.data.from} of the ${s} and restores rule by a single sovereign.`;
+    }
+  },
+  faith_founded:     (e, n, x) => `The prophet ${x.p(e.people[0])} founds ${x.f(e.data.faithId)} among the ${n(e.actors[0])}` +
+                                  (e.data.replaces ? `, replacing ${x.f(e.data.replaces)}.` : '.'),
+  prophet_death:     (e, n, x) => `The prophet ${x.p(e.people[0])} dies; ${x.f(e.data.faithId)} is followed by ` +
+                                  `${e.data.followers} ${e.data.followers === 1 ? 'society' : 'societies'}.`,
+  conversion:        (e, n, x) => `The ${n(e.actors[0])} adopt ${x.f(e.data.faithId)} from the ${n(e.actors[1])}` +
+                                  (e.data.from ? `, abandoning ${x.f(e.data.from)}.` : '.'),
+  cultural_shift:    (e, n, x) => `${x.p(e.people[0])} turns the ${n(e.actors[0])} toward ${e.data.label}.`,
+  martyrdom:         (e, n, x) => `${x.p(e.people[0])} of the ${n(e.actors[0])} dies a martyr resisting the ${n(e.actors[1])}.`,
+};
+
+return { NARRATE };
+})();
+
+// ---- src/orders.js
+const __src_orders_js = (() => {
+/**
+ * Social orders: legitimacy, and how forms of government change.
+ *
+ * Every order starts with high legitimacy, which wears away with age and is lost faster
+ * through famine, defeat, unhappiness and succession crises (and regained through victories,
+ * prosperity and charismatic rulers). That gives each state a natural arc: a young order is
+ * vigorous and expansive, an old one stagnant and fragile.
+ *
+ * Orders change when circumstances and people line up:
+ *   monarchy → empire        a conquering ruler of a large realm proclaims an empire
+ *   … → theocracy            a living prophet of the society's own faith takes power from a weak ruler
+ *   … → republic             a literate, mercantile, egalitarian people overthrows a discredited ruler,
+ *                            often led by a rebel or a trendsetter
+ *   republic/theocracy → …   a failing republic or theocracy falls to a strongman
+ *   … → military rule        a victorious general seizes power (see individuals.tryCoup)
+ */
+const { ORDERS, newOrder, adjustLegitimacy } = __src_orderTypes_js;
+const { createIndividual, currentRuler, endDynasty, enthrone, killIndividual, livingWith } = __src_individuals_js;
+const { recentTroubles } = __src_relations_js;
+const { totalPopulation } = __src_society_js;
+
+const MIN_AGE = 20; // an order lasts at least this long before it can be replaced
+
+function ordersPhase(sim) {
+  for (const s of sim.societies) {
+    if (s.extinct) continue;
+    // Form follows way of life: nomads live in bands, settled peoples start as chiefdoms
+    if (s.lifestyle === 'nomadic') {
+      if (s.order.type !== 'band') s.order = newOrder('band', sim.year, 0.7);
+      continue;
+    }
+    if (s.order.type === 'band') { s.order = newOrder('chiefdom', sim.year, 0.8); continue; }
+
+    // Legitimacy drifts: age wears it down; prosperity and a charismatic ruler build it up
+    const ruler = currentRuler(sim, s);
+    let drift = -0.003 * ORDERS[s.order.type].decay;
+    if (s.stats.pressure < 0.95) drift += 0.002;
+    drift -= s.stats.shock * 0.02;
+    if (s.happiness < 0.3) drift -= 0.004;
+    if (ruler) drift += (ruler.traits.charisma - 0.5) * 0.004;
+    adjustLegitimacy(s, drift);
+
+    if (totalPopulation(s) >= 200 && sim.year - s.order.since >= MIN_AGE) tryChange(sim, s, ruler);
+  }
+}
+
+function tryChange(sim, s, ruler) {
+  const { rng } = sim;
+  const { type, legitimacy: L } = s.order;
+  const cond = (key, value) => ({ kind: 'condition', key, ...(value !== undefined ? { value } : {}) });
+  const low = cond('low_legitimacy', +L.toFixed(2));
+
+  // An empire is proclaimed by the ruler of a large, confident realm that has conquered during the reign
+  if (type === 'monarchy' && ruler && s.territory.length >= 20 && L > 0.5) {
+    const conquests = sim.chronicle.events.filter(e => e.type === 'conquest' && e.actors[0] === s.id && e.year >= ruler.roleSince);
+    if (conquests.length && rng() < 0.05) {
+      return change(sim, s, 'empire', { leader: ruler,
+        causes: [{ kind: 'event', key: 'conquest', eventId: conquests.at(-1).id }, cond('great_realm', s.territory.length)] });
+    }
+  }
+
+  // A living prophet of the society's own faith takes power from a weak government
+  const prophet = livingWith(sim, s, 'prophet');
+  const ownProphet = prophet && s.faithId && sim.faiths[s.faithId - 1].founderId === prophet.id;
+  if (['chiefdom', 'monarchy', 'empire', 'military'].includes(type) && ownProphet &&
+      s.traits.pious > 0.5 && L < 0.6 && rng() < 0.04 * s.traits.pious) {
+    return change(sim, s, 'theocracy', { leader: prophet, deposed: ruler,
+      causes: [low, cond('devotion', +s.traits.pious.toFixed(2)), cond('living_prophet')] });
+  }
+
+  // A literate, mercantile, egalitarian people overthrows a discredited ruler
+  const ideals = (s.traits.mercantile + s.traits.egalitarian) / 2;
+  if (['monarchy', 'empire', 'military', 'theocracy'].includes(type) && s.knowledge.writing && ideals > 0.45 && L < 0.45) {
+    const rebel = livingWith(sim, s, 'rebel'), trendsetter = livingWith(sim, s, 'trendsetter');
+    if (rng() < 0.012 * (1 + (rebel ? 1 : 0) + (trendsetter ? 0.5 : 0))) {
+      const leader = rebel || trendsetter || createIndividual(sim, s, 'statesman');
+      return change(sim, s, 'republic', { leader, deposed: ruler,
+        causes: [low, cond('civic_ideals', +ideals.toFixed(2)), cond('literacy'), ...(rebel ? [cond('rebellion')] : [])] });
+    }
+  }
+
+  // A failing republic or theocracy falls to a strongman: a general if there is one
+  if (['republic', 'theocracy'].includes(type) && L < 0.25 && rng() < 0.03) {
+    const general = livingWith(sim, s, 'general');
+    const leader = general || createIndividual(sim, s, 'ruler', { age: 30 + Math.floor(rng() * 20) });
+    return change(sim, s, general ? 'military' : 'monarchy', { leader, deposed: ruler, causes: [low, cond('disorder')] });
+  }
+}
+
+/** Replace a society's order, install its leader, and record it in the chronicle */
+function change(sim, s, to, { leader, deposed = null, causes }) {
+  const from = s.order.type;
+  const legitimacy = to === 'empire' ? Math.min(1, s.order.legitimacy + 0.15) : 0.85;
+  if (deposed && deposed !== leader) {
+    s.rulerId = null; // so the deposed ruler's death doesn't trigger a succession
+    killIndividual(sim, deposed, 'deposed');
+  }
+  if (to === 'republic') {
+    if (s.lastDynastyId) endDynasty(sim, s.lastDynastyId);
+    s.lastDynastyId = null;
+    s.rulerId = null;
+    leader.role = 'statesman';
+    leader.roleSince = sim.year;
+  } else if (to === 'theocracy') {
+    enthrone(sim, s, leader, { dynastic: false });
+  } else if (to !== 'empire') {
+    enthrone(sim, s, leader, { newDynasty: true }); // military rule or a restored monarchy
+  }
+  s.order = newOrder(to, sim.year, legitimacy);
+  s.happiness = Math.min(1, s.happiness + 0.05);
+  s.stats.shock *= 0.5;
+  sim.chronicle.record({ year: sim.year, type: 'new_order', actors: [s.id],
+    people: [leader.id, ...(deposed && deposed !== leader ? [deposed.id] : [])],
+    causes: [...causes, ...recentTroubles(sim, s)],
+    data: { from, to, leader: leader.id, deposed: deposed && deposed !== leader ? deposed.id : null } });
+}
+
+return { ordersPhase };
+})();
+
+// ---- src/trade.js
+const __src_trade_js = (() => {
+/**
+ * Trade and the peaceful spread of skills.
+ *
+ * Neighbours that trust each other and haven't fought recently trade — over land, or over
+ * the sea once they have boats or ships. Trade:
+ *   - adds a little food security (up to +12 % capacity, more for mercantile societies with pottery)
+ *   - builds trust between partners
+ *   - spreads skills: partners can learn what the other knows
+ *   - gives access to partners' resources (tin for bronze, iron, copper)
+ */
+const { TECH } = __src_tech_js;
+const { neighborSocieties, getRelation, setRelation, treeKinship } = __src_relations_js;
+const { seaNeighbors } = __src_travel_js;
+const { canDiscover } = __src_society_js;
+
+const PEACE_YEARS = 15; // no trade within this many years of a war between the two
+
+/** Builds this year's trade network; stores it on sim.trade and each society's stats. */
+function tradePhase(sim) {
+  const { rng, chronicle } = sim;
+  const active = sim.societies.filter(s => !s.extinct);
+  for (const s of active) { s.stats.tradePartners = 0; s.stats.tradeAccess = []; }
+
+  const pairs = new Map(); // "a-b" → { a, b, bySea }
+  for (const s of active) {
+    for (const t of neighborSocieties(sim, s)) {
+      const key = s.id < t.id ? `${s.id}-${t.id}` : `${t.id}-${s.id}`;
+      pairs.set(key, { a: s, b: t, bySea: false });
+    }
+    for (const t of seaNeighbors(sim, s)) {
+      const key = s.id < t.id ? `${s.id}-${t.id}` : `${t.id}-${s.id}`;
+      if (!pairs.has(key)) pairs.set(key, { a: s, b: t, bySea: true });
+    }
+  }
+
+  sim.trade = [];
+  for (const { a, b, bySea } of pairs.values()) {
+    let rel = getRelation(sim, a.id, b.id);
+    if (!rel) {
+      rel = setRelation(sim, a.id, b.id, { kinship: treeKinship(sim, a, b), trust: 0.4, grievance: {}, since: sim.year, origin: 'contact' });
+      if (bySea && rel.kinship < 0.1) {
+        chronicle.record({ year: sim.year, type: 'contact', actors: [a.id, b.id], data: { bySea: true } });
+      }
+    }
+    const lastWar = chronicle.lastBetween('war', a.id, b.id);
+    if (rel.trust < 0.3 || (lastWar && lastWar.year > sim.year - PEACE_YEARS)) continue;
+
+    sim.trade.push({ a: a.id, b: b.id, bySea });
+    rel.trust = Math.min(1, rel.trust + 0.004);
+    for (const [x, y] of [[a, b], [b, a]]) {
+      x.stats.tradePartners++;
+      x.stats.tradeAccess.push(y.id);
+    }
+    // A trade route between different landmasses is worth recording; coastal trade within one isn't
+    const landA = sim.world.cells[a.capital].landmass, landB = sim.world.cells[b.capital].landmass;
+    if (bySea && !rel.seaTrade && landA !== landB) {
+      rel.seaTrade = true;
+      chronicle.record({ year: sim.year, type: 'trade_route', actors: [a.id, b.id], data: { landmasses: [landA, landB].sort() } });
+    }
+    // Skills travel along trade routes
+    for (const [learner, teacher] of [[a, b], [b, a]]) {
+      const learned = [];
+      for (const tagId of Object.keys(teacher.knowledge)) {
+        if (!canDiscover(learner, sim.world, tagId, sim)) continue;
+        const p = 0.01 * (0.5 + learner.traits.curious) * (1 + (a.traits.mercantile + b.traits.mercantile) / 2);
+        if (rng() >= p) continue;
+        learner.knowledge[tagId] = { acquired: sim.year, source: 'learned', fromId: teacher.id, retention: 1, suppressed: false };
+        learned.push(tagId);
+      }
+      if (learned.length) {
+        chronicle.record({ year: sim.year, type: 'learned', actors: [learner.id, teacher.id], data: { tags: learned, bySea } });
+      }
+    }
+  }
+}
+
+/** Tags that depend on resources can be satisfied through trade partners' land. */
+const isTradable = tagId => !!TECH[tagId].tradable;
+
+return { tradePhase, isTradable };
+})();
+
+// ---- src/unrest.js
+const __src_unrest_js = (() => {
+/** Happiness, unrest, secession and dissolution */
+const { orderOf, newOrder, adjustLegitimacy } = __src_orderTypes_js;
+const { clamp01 } = __src_util_js;
+const { dist, neighbors } = __src_world_js;
+const { territoryCells, totalPopulation } = __src_society_js;
+const { endSociety, getRelation, grievanceOf, learnFrom, movePeople, recentTroubles, spawnChild, treeKinship } = __src_relations_js;
+const { trySplit } = __src_growth_js;
+const { enthrone, livingWith } = __src_individuals_js;
+
+/** @param {number} mood  extra from leadership and faith (individuals.leadershipMood) */
+function updateHappiness(s, mood = 0) {
+  const hunger = Math.max(0, s.stats.pressure - 1) * 1.5;
+  // Large states are harder to hold together: a slow pull, not a cliff
+  // Writing (records, administration) lets a state hold twice as much land before it strains
+  const admin = s.knowledge.writing ? 0.5 : 1;
+  const overextension = s.lifestyle === 'settled'
+    ? Math.min(0.25, Math.max(0, s.territory.length - 10) * 0.008 * admin * orderOf(s).admin) : 0;
+  const crowding = Math.max(0, Math.log10(Math.max(totalPopulation(s), 1)) - 3) * 0.08;
+  const target = clamp01(0.8 - hunger - s.stats.shock - overextension - crowding + (s.traits.egalitarian - 0.5) * 0.1 + mood);
+  s.happiness += (target - s.happiness) * 0.15;
+  s.stats.shock *= 0.85;
+}
+
+/**
+ * Low happiness can break a society apart:
+ *  - a large settled society loses its far provinces (secession)
+ *  - a small one falls apart and its people join neighbours (dissolution)
+ *  - otherwise a faction leaves (split for internal conflict)
+ */
+function handleUnrest(sim, s) {
+  // A rebel makes unrest more likely to boil over, and leads whatever follows
+  const rebel = livingWith(sim, s, 'rebel');
+  // A discredited government makes unrest far more likely to boil over
+  const L = s.order?.legitimacy ?? 0.5;
+  const fragile = L < 0.3 ? 1 + (0.3 - L) * 3 : 1;
+  if (s.happiness >= 0.3 || sim.rng() > (rebel ? 0.1 : 0.06) * fragile) return;
+  const causes = [{ kind: 'condition', key: 'unrest', value: +s.happiness.toFixed(2) }];
+  if (rebel) causes.push({ kind: 'condition', key: 'rebellion' });
+  if (L < 0.3) causes.push({ kind: 'condition', key: 'low_legitimacy', value: +L.toFixed(2) });
+  const people = rebel ? [rebel.id] : [];
+  if (s.stats.pressure > 1) causes.push({ kind: 'condition', key: 'hunger' });
+  if (s.lifestyle === 'settled' && s.territory.length > 8) causes.push({ kind: 'condition', key: 'overextension' });
+  causes.push(...recentTroubles(sim, s));
+
+  let child = null;
+  if (s.lifestyle === 'settled' && s.territory.length >= 4) child = secede(sim, s, causes, people);
+  else if (totalPopulation(s) < 400 && dissolve(sim, s, causes, people)) return;
+  else child = trySplit(sim, s, 'internal_conflict', causes.slice(1), people);
+  // The rebel goes with the breakaway and leads it
+  if (rebel && child) {
+    rebel.societyId = child.id;
+    if (child.lifestyle === 'settled') {
+      enthrone(sim, child, rebel, { newDynasty: true });
+      if (child.order.type !== 'republic') child.order = newOrder('monarchy', sim.year, 0.8);
+    }
+    else rebel.role = 'chief';
+  }
+  s.happiness = Math.min(1, s.happiness + 0.15); // tension released
+}
+
+/** The provinces farthest from the capital break away as a new society */
+function secede(sim, s, causes, people = []) {
+  const { world, rng, chronicle } = sim;
+  const capital = world.cells[s.capital];
+  const cells = territoryCells(s, world);
+  const n = Math.max(1, Math.floor(cells.length * (0.3 + rng() * 0.2)));
+  const seed = cells.reduce((a, b) => (dist(b, capital) > dist(a, capital) ? b : a));
+  // Grow a connected block from the far seed, never taking the capital
+  const owned = new Set(s.territory);
+  const taken = [seed];
+  const takenIds = new Set([seed.id]);
+  for (let i = 0; i < taken.length && taken.length < n; i++) {
+    for (const nb of neighbors(world, taken[i])) {
+      if (taken.length >= n) break;
+      if (owned.has(nb.id) && !takenIds.has(nb.id) && nb.id !== s.capital) { taken.push(nb); takenIds.add(nb.id); }
+    }
+  }
+  const child = spawnChild(sim, s, { cellId: seed.id, frac: taken.length / cells.length,
+    relation: { kinship: 0.8, trust: 0.2, grievance: 0.5, origin: 'secession' } });
+  child.lifestyle = 'settled';
+  // Republican ideas travel with the breakaway; otherwise it starts as a chiefdom under its leader
+  child.order = newOrder(s.order?.type === 'republic' ? 'republic' : 'chiefdom', sim.year, 0.8);
+  adjustLegitimacy(s, -0.1);
+  child.territory = taken.map(c => c.id);
+  taken.forEach(c => (c.ownerId = child.id));
+  s.territory = s.territory.filter(id => !takenIds.has(id));
+  child.happiness = 0.55;
+  s.stats.shock *= 0.5;
+  chronicle.record({ year: sim.year, type: 'secession', actors: [s.id, child.id], cells: [...takenIds], causes, people,
+    data: { cells: taken.length, people: Math.round(totalPopulation(child)) } });
+  return child;
+}
+
+/** A small society falls apart; its people join nearby societies, preferring kin and friends */
+function dissolve(sim, s, causes, people = []) {
+  const { world, chronicle } = sim;
+  const home = world.cells[s.capital];
+  const nearby = sim.societies.filter(o => !o.extinct && o.id !== s.id &&
+    o.territory.some(id => dist(world.cells[id], home) <= 4));
+  if (!nearby.length) return false;
+  const appeal = o => {
+    const r = getRelation(sim, s.id, o.id);
+    return Math.max(0.05, 0.2 + (r ? r.kinship + r.trust - grievanceOf(r, s.id) : treeKinship(sim, s, o)));
+  };
+  const picks = nearby.map(o => ({ o, w: appeal(o) })).sort((a, b) => b.w - a.w).slice(0, 3);
+  const total = picks.reduce((a, p) => a + p.w, 0);
+  const joined = {};
+  let left = 1;
+  for (const { o, w } of picks) {
+    const share = (w / total) * 0.85; // ~15 % scatter or die in the chaos
+    joined[o.id] = Math.round(movePeople(s, o, share / left));
+    left -= share;
+    learnFrom(sim, o, s, 0.4);
+  }
+  chronicle.record({ year: sim.year, type: 'dissolution', people, actors: [s.id, ...picks.map(p => p.o.id)],
+    cells: [...s.territory], causes, data: { joined } });
+  endSociety(sim, s, 'dissolved', picks.map(p => p.o));
+  return true;
+}
+
+return { updateHappiness, handleUnrest, secede, dissolve };
+})();
+
+// ---- src/sim.js
+const __src_sim_js = (() => {
+/** The simulation state and the yearly loop that connects all systems */
+const { ordersPhase } = __src_orders_js;
+const { orderOf } = __src_orderTypes_js;
+const { tradePhase } = __src_trade_js;
+const { reachable } = __src_travel_js;
+const { mulberry32 } = __src_config_js;
+const { BIOMES, createWorld, dist } = __src_world_js;
+const { TECH } = __src_tech_js;
+const { canDiscover, cellCapacity, createSociety, demographyYear, rangeCapacity, recoverLand, setNomadRange, territoryCells, totalPopulation, updateCapacity, updateLand } = __src_society_js;
+const { Chronicle } = __src_chronicle_js;
+const { checkExtinction, isAncestorOrSelf } = __src_relations_js;
+const { tryExpand, trySplit } = __src_growth_js;
+const { rollDisasters } = __src_disasters_js;
+const { handleUnrest, updateHappiness } = __src_unrest_js;
+const { conflictPhase } = __src_conflict_js;
+const { createIndividual, individualsPhase, leadershipMood, livingWith } = __src_individuals_js;
+
+function step(sim, years) {
+  const { world, chronicle, rng } = sim;
+  for (let y = 0; y < years; y++) {
+    sim.year++;
+    recoverLand(world);
+    rollDisasters(sim);
+
+    // Snapshot: societies founded this year start acting next year
+    for (const s of sim.societies.filter(x => !x.extinct)) {
+      if (s.extinct) continue; // may have ended earlier this year
+      updateCapacity(s, world);
+      const before = totalPopulation(s);
+      const { deaths } = demographyYear(s);
+      updateLand(s, world);
+
+      // --- Famine: deaths clearly above normal. An ongoing famine extends its existing event.
+      if (s.stats.pressure > 1.05 && deaths > before * 0.06) {
+        s.stats.shock += Math.min(0.3, deaths / before);
+        const last = chronicle.lastOf('famine', s.id);
+        const ongoing = last && last.data.until >= sim.year - 2 ? last : null;
+        const soilBad = territoryCells(s, world).some(c => c.soil.current < c.soil.base * 0.6);
+        const drought = territoryCells(s, world).some(c => c.effects.drought > 0);
+        if (ongoing) {
+          ongoing.data.deaths += Math.round(deaths);
+          ongoing.data.until = sim.year;
+          if (soilBad && !ongoing.causes.some(c => c.key === 'soil_depletion'))
+            ongoing.causes.push({ kind: 'condition', key: 'soil_depletion' });
+        } else {
+          const droughtEv = drought ? chronicle.lastOf('disaster', s.id, sim.year - 6) : null;
+          chronicle.record({
+            year: sim.year, type: 'famine', actors: [s.id], cells: [s.capital],
+            causes: [{ kind: 'condition', key: 'overpopulation', value: +s.stats.pressure.toFixed(2) },
+                     ...(soilBad ? [{ kind: 'condition', key: 'soil_depletion' }] : []),
+                     ...(droughtEv ? [{ kind: 'event', key: 'drought', eventId: droughtEv.id }] : [])],
+            data: { deaths: Math.round(deaths), until: sim.year },
+          });
+        }
+      }
+
+      // --- Discovery. A living inventor doubles the chance; in a society of 150+ people
+      // a discovery made without one has an even chance of being credited to a new inventor.
+      let inventor = livingWith(sim, s, 'inventor');
+      for (const tagId of Object.keys(TECH)) {
+        if (!canDiscover(s, world, tagId, sim)) continue;
+        const pop = totalPopulation(s);
+        const chance = TECH[tagId].discovery * (0.5 + s.traits.curious) * Math.log10(Math.max(pop, 10)) *
+                       (inventor ? 2 : 1) * (s.knowledge.writing ? 1.25 : 1) * orderOf(s).discovery;
+        if (rng() < chance) {
+          s.knowledge[tagId] = { acquired: sim.year, source: 'invented', fromId: null, retention: 1, suppressed: false };
+          if (!inventor && pop >= 150 && rng() < 0.5) inventor = createIndividual(sim, s, 'inventor');
+          if (inventor) inventor.tally.discoveries++;
+          chronicle.record({ year: sim.year, type: 'discovery', actors: [s.id], cells: [s.capital],
+            people: inventor ? [inventor.id] : [], data: { tag: tagId, inventor: inventor ? inventor.id : null } });
+        }
+      }
+
+      // --- Knowledge loss: too few people to keep a skill alive.
+      // Loss only starts well below minPop, so normal fluctuations don't erase skills.
+      // Skills lost in the same year are grouped into one event.
+      const pop = totalPopulation(s);
+      const lost = [];
+      for (const [tagId, k] of Object.entries(s.knowledge)) {
+        const fade = s.knowledge.writing ? 0.05 : 0.1; // written records slow forgetting
+        k.retention = pop < TECH[tagId].minPop * 0.6 ? k.retention - fade : Math.min(1, k.retention + 0.05);
+        if (k.retention <= 0) { delete s.knowledge[tagId]; lost.push(tagId); }
+      }
+      if (lost.length) {
+        const famine = chronicle.lastOf('famine', s.id, sim.year - 20);
+        const recentSplit = s.parentId && s.foundedYear > sim.year - 30;
+        chronicle.record({
+          year: sim.year, type: 'knowledge_lost', actors: [s.id], data: { tags: lost },
+          causes: [{ kind: 'condition', key: recentSplit ? 'too_few_people_after_split' : 'population_decline', value: Math.round(pop) },
+                   ...(famine ? [{ kind: 'event', key: 'famine', eventId: famine.id }] : [])],
+        });
+      }
+
+      // --- Settlement: nomads with agriculture settle once farming pays off
+      if (s.lifestyle === 'nomadic' && s.knowledge.agriculture) {
+        const c = world.cells[s.capital];
+        if (cellCapacity(c, s) > 150) {
+          s.lifestyle = 'settled';
+          // Keep the camp cell plus farmable neighbours; release the rest of the range
+          for (const id of s.territory) if (id !== c.id && cellCapacity(world.cells[id], s) < 100) world.cells[id].ownerId = null;
+          s.territory = s.territory.filter(id => world.cells[id].ownerId === s.id);
+          // Link to the discovery of agriculture, made by this society or an ancestor
+          const found = chronicle.events.find(e => e.type === 'discovery' && e.data.tag === 'agriculture' &&
+                                                   isAncestorOrSelf(sim, e.actors[0], s.id));
+          chronicle.record({ year: sim.year, type: 'settlement', actors: [s.id], cells: [c.id],
+            causes: [found ? { kind: 'event', key: 'agriculture', eventId: found.id }
+                           : { kind: 'condition', key: 'agriculture' }] });
+        }
+      }
+
+      // --- Migration: only when a clearly better place is in reach. Nomads look 2 cells away;
+      // settled societies only move if they hold a single cell (larger ones expand instead).
+      // Recently abandoned cells are avoided, which prevents moving back and forth.
+      const patience = s.lifestyle === 'nomadic' ? 3 : 10;
+      if (s.stats.yearsUnderPressure >= patience && (s.lifestyle === 'nomadic' || s.territory.length === 1)) {
+        const here = world.cells[s.capital];
+        const reach = s.lifestyle === 'nomadic' ? 2 : 1;
+        const recentlyLeft = s.memory.abandoned;
+        // Whole peoples migrate on foot: land paths only, from the current camp
+        const routes = reachable(world, { ...s, territory: [here.id] }, reach, { sea: false });
+        const options = [...routes.keys()].map(id => world.cells[id]).filter(c =>
+          c.effects.devastated === 0 && (c.ownerId === null || c.ownerId === s.id) &&
+          !(recentlyLeft[c.id] > sim.year - 50));
+        const score = c => (s.lifestyle === 'nomadic' ? rangeCapacity(c, s, world) : cellCapacity(c, s));
+        const best = options.sort((a, b) => score(b) - score(a))[0];
+        if (best && score(best) > score(here) * 1.25) {
+          const famine = chronicle.lastOf('famine', s.id, sim.year - 10);
+          recentlyLeft[here.id] = sim.year;
+          s.capital = best.id;
+          if (s.lifestyle === 'nomadic') setNomadRange(s, world);
+          else { here.ownerId = null; best.ownerId = s.id; s.territory = [best.id]; }
+          s.stats.yearsUnderPressure = 0;
+          chronicle.record({
+            year: sim.year, type: 'migration', actors: [s.id], cells: [here.id, best.id],
+            causes: [{ kind: 'condition', key: 'overpopulation', value: +s.stats.pressure.toFixed(2) },
+                     ...(famine ? [{ kind: 'event', key: 'famine', eventId: famine.id }] : [])],
+            data: { from: `${here.x},${here.y} ${here.biome}`, to: `${best.x},${best.y} ${best.biome}` },
+          });
+        }
+      }
+
+      // --- Growth: settled societies claim land next door; when they can't (or for nomads),
+      // lasting pressure makes a group leave. Nomad bands also split when they get too big.
+      let grew = false;
+      if (s.lifestyle === 'settled' && s.stats.pressure > 0.85 && rng() < 0.25) grew = tryExpand(sim, s);
+      if (!grew && s.stats.yearsUnderPressure >= patience + 5 && rng() < 0.12) {
+        trySplit(sim, s, 'overpopulation');
+      } else if (s.lifestyle === 'nomadic' && totalPopulation(s) > 500 && rng() < 0.02) {
+        trySplit(sim, s, 'band_too_large');
+      }
+
+      // --- Happiness and unrest (secession, dissolution, factions leaving)
+      updateHappiness(s, leadershipMood(sim, s));
+      s.traits.martial += (0.25 - s.traits.martial) * 0.003; // martial fervour fades without new victories
+      s.stats.weariness = (s.stats.weariness || 0) * 0.95;      // war weariness fades (half-life ~14 years)
+      // A coastal people with boats turns to the sea; landlocked ones forget it
+      const seaward = (s.knowledge.boats || s.knowledge.sailing) && territoryCells(s, world).some(c => c.coastal);
+      s.traits.seafaring += ((seaward ? (s.knowledge.sailing ? 0.7 : 0.4) : 0) - s.traits.seafaring) * 0.01;
+
+      // --- Colonisation: seafaring societies under pressure send settlers overseas
+      if (!s.extinct && s.knowledge.sailing && s.stats.pressure > 0.9 &&
+          rng() < 0.02 * (0.3 + s.traits.seafaring) * (0.5 + s.traits.mercantile)) {
+        trySplit(sim, s, 'colonization');
+      }
+      handleUnrest(sim, s);
+      checkExtinction(sim, s);
+    }
+
+    tradePhase(sim);
+    individualsPhase(sim);
+    ordersPhase(sim);
+    conflictPhase(sim);
+    for (const s of sim.societies) checkExtinction(sim, s);
+
+    // Relations fade: kinship over generations (half-life ~230 y), grudges faster (~70 y)
+    for (const rel of Object.values(sim.relations)) {
+      rel.kinship *= 0.997;
+      for (const k of Object.keys(rel.grievance)) rel.grievance[k] *= 0.99;
+      rel.trust += (0.4 - rel.trust) * 0.01;
+    }
+  }
+}
+
+/**
+ * The whole simulation state. Everything in it is plain data, so it can be saved as JSON.
+ * @typedef {Object} Sim
+ * @property {number} year
+ * @property {Object} world
+ * @property {Society[]} societies   includes ended ones, so history can still name them
+ * @property {Object<string, Relation>} relations
+ * @property {Chronicle} chronicle
+ * @property {number} nextSocietyId
+ * @property {Individual[]} individuals  everyone who ever lived (index = id - 1)
+ * @property {Individual[]} living
+ * @property {Dynasty[]} dynasties
+ * @property {Faith[]} faiths
+ * @property {() => number} rng
+ */
+/**
+ * @param {number} seed
+ * @param {{width?:number, height?:number, world?:Object}} [opts]  map size and world-generation overrides (see WORLD_DEFAULTS)
+ */
+function createSim(seed, { width = 48, height = 30, world: worldOptions = {} } = {}) {
+  const rng = mulberry32(seed);
+  const world = createWorld(width, height, rng, worldOptions);
+  // The first band starts somewhere welcoming: a temperate river valley, chosen at random among the best
+  const welcoming = world.cells
+    .filter(c => BIOMES[c.biome].habitable && c.river && c.temperature > 0.35 && c.temperature < 0.85 &&
+                 ['grassland', 'forest', 'wetland', 'steppe'].includes(c.biome))
+    .sort((a, b) => (b.soil.base + b.freshWater + b.resources.game) - (a.soil.base + a.freshWater + a.resources.game))
+    .slice(0, 10);
+  const start = welcoming.length ? welcoming[Math.floor(rng() * welcoming.length)]
+                                 : world.cells.find(c => BIOMES[c.biome].habitable);
+  const s = createSociety({ id: 1, year: 0, cellId: start.id, rng });
+  setNomadRange(s, world);
+  const sim = { year: 0, world, societies: [s], relations: {}, chronicle: new Chronicle(), nextSocietyId: 2, rng,
+                individuals: [], living: [], dynasties: [], faiths: [] };
+  sim.chronicle.record({ year: 0, type: 'founding', actors: [s.id], cells: [start.id],
+    data: { population: Math.round(totalPopulation(s)) } });
+  return sim;
+}
+
+return { step, createSim };
+})();
+
+// ---- viewer/app.js
+const __viewer_app_js = (() => {
+/**
+ * Civ Simul viewer: runs the simulation in the browser, keeps a snapshot of the world every
+ * 5 years, and lets you scrub through history on a map with a chronicle beside it.
+ */
+const { createSim } = __src_sim_js;
+const { step } = __src_sim_js;
+const { NARRATE } = __src_narrate_js;
+const { BIOMES } = __src_world_js;
+const { TECH } = __src_tech_js;
+const { totalPopulation } = __src_society_js;
+const { fullName } = __src_individuals_js;
+const { personById } = __src_individuals_js;
+const { annotateImportance } = __src_importance_js;
+const { ORDERS } = __src_orderTypes_js;
+const { rulerTitle } = __src_orderTypes_js;
+
+/* ---------- constants ---------- */
+
+const BIOME_COLORS = {
+  ocean: [40, 74, 122], grassland: [158, 190, 98], forest: [62, 112, 64], steppe: [204, 190, 128],
+  desert: [228, 206, 150], wetland: [96, 150, 132], mountain: [136, 126, 118], tundra: [218, 226, 230],
+};
+const BIOME_LABELS = { grassland: 'Grassland', forest: 'Forest', steppe: 'Steppe', desert: 'Desert',
+  wetland: 'Wetland', mountain: 'Mountain', tundra: 'Tundra', ocean: 'Ocean' };
+const ROLE_LABELS = { ruler: 'Ruler', chief: 'Chief', prophet: 'Prophet', inventor: 'Inventor', general: 'General',
+  martyr: 'Martyr', trendsetter: 'Trendsetter', rebel: 'Rebel', statesman: 'Statesman' };
+const FATES = { conquered: 'conquered', dissolved: 'dissolved', disaster: 'destroyed by disaster', died_out: 'died out' };
+const SNAP_EVERY = 5;
+const CELL = 18; // canvas pixels per cell (before device-pixel scaling)
+
+/* ---------- state ---------- */
+
+const state = {
+  sim: null, snaps: [], years: 1000, t: 1000,
+  mode: 'political', selected: null, focusEvent: null,
+  minImportance: 3, onlySelected: false, limit: 250,
+  playing: false, playTimer: null, filtered: null,
+};
+
+const $ = sel => document.querySelector(sel);
+const canvas = $('#map');
+const ctx = canvas.getContext('2d');
+let terrain = null; // offscreen canvas with biomes and rivers
+
+/* ---------- small helpers ---------- */
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = n => Math.round(n).toLocaleString('en-US');
+const hueOf = id => (id * 137.508) % 360;
+// Hue by golden angle, plus three lightness/saturation steps so neighbours rarely look alike
+const socColor = (id, a = 1) => `hsla(${hueOf(id)}, ${[62, 78, 48][id % 3]}%, ${[48, 38, 58][(id >> 1) % 3]}%, ${a})`;
+const faithColor = (id, a = 1) => `hsla(${(id * 97 + 20) % 360}, 70%, 42%, ${a})`;
+const society = id => state.sim.societies.find(s => s.id === id);
+const faith = id => state.sim.faiths[id - 1];
+const snapAt = t => state.snaps[Math.min(state.snaps.length - 1, Math.max(0, Math.round(t / SNAP_EVERY)))];
+const sumValues = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
+
+/** Narration with clickable names */
+const linkSoc = id => {
+  const s = society(id);
+  return s ? `<a class="soc" data-soc="${id}" style="--c:${socColor(id)}">${esc(s.name)}</a>` : '?';
+};
+const linkPer = id => {
+  const p = personById(state.sim, id);
+  return p ? `<a class="per" data-per="${id}">${esc(fullName(p))}</a>` : '?';
+};
+const faithName = id => (id ? `<span class="faith">${esc(faith(id).name)}</span>` : 'ancestral beliefs');
+const narrate = e => (NARRATE[e.type] ? NARRATE[e.type](e, linkSoc, { p: linkPer, f: faithName }) : e.type);
+const linkEv = (e, text) => `<a class="ev" data-ev="${e.id}">${text}</a>`;
+const causeText = c => esc(c.key.replace(/_/g, ' '));
+
+/* ---------- running the simulation ---------- */
+
+function snapshot(sim) {
+  const owners = new Int16Array(sim.world.cells.length);
+  sim.world.cells.forEach((c, i) => (owners[i] = c.ownerId ?? -1));
+  const soc = new Map();
+  for (const s of sim.societies) {
+    if (s.extinct) continue;
+    soc.set(s.id, { pop: Math.round(totalPopulation(s)), cells: s.territory.length, capital: s.capital,
+      faithId: s.faithId, rulerId: s.rulerId, happiness: s.happiness, lifestyle: s.lifestyle,
+      tradePartners: s.stats.tradePartners || 0, order: s.order.type, orderSince: s.order.since, legitimacy: s.order.legitimacy });
+  }
+  const trade = (sim.trade || []).map(t => [t.a, t.b, t.bySea]);
+  return { year: sim.year, owners, soc, trade };
+}
+
+async function run(seed, years, continents = 2) {
+  stopPlaying();
+  $('#run').disabled = true;
+  const progress = $('#progress');
+  progress.hidden = false;
+  const sim = createSim(seed, { world: { continents } });
+  const snaps = [snapshot(sim)];
+  for (let y = 0; y < years; y += SNAP_EVERY) {
+    step(sim, SNAP_EVERY);
+    snaps.push(snapshot(sim));
+    if (snaps.length % 10 === 0) {
+      progress.style.setProperty('--p', `${Math.round((100 * y) / years)}%`);
+      progress.querySelector('.bar').style.setProperty('--p', `${Math.round((100 * y) / years)}%`);
+      await new Promise(r => setTimeout(r, 0)); // let the page repaint
+    }
+  }
+  annotateImportance(sim.chronicle);
+  Object.assign(state, { sim, snaps, years, t: years, selected: null, focusEvent: null, filtered: null, limit: 250 });
+  const slider = $('#year');
+  slider.max = years;
+  slider.value = years;
+  setupCanvas();
+  progress.hidden = true;
+  $('#run').disabled = false;
+  location.hash = `seed=${seed}&years=${years}&continents=${continents}`;
+  showDetailsHint();
+  renderAll();
+}
+
+/* ---------- map ---------- */
+
+function setupCanvas() {
+  const { width: W, height: H, cells, seaLevel } = state.sim.world;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = W * CELL * dpr;
+  canvas.height = H * CELL * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  terrain = document.createElement('canvas');
+  terrain.width = canvas.width;
+  terrain.height = canvas.height;
+  const t = terrain.getContext('2d');
+  t.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (const c of cells) {
+    const base = BIOME_COLORS[c.biome];
+    const k = c.biome === 'ocean' ? 0.6 + 0.6 * (c.elevation / seaLevel)
+                                  : 0.85 + 0.3 * ((c.elevation - seaLevel) / (1 - seaLevel));
+    t.fillStyle = `rgb(${base.map(v => Math.min(255, Math.round(v * k))).join(',')})`;
+    t.fillRect(c.x * CELL, c.y * CELL, CELL, CELL);
+  }
+  t.lineCap = 'round';
+  for (const c of cells) {
+    if (!c.river || c.downstream === null) continue;
+    const d = cells[c.downstream];
+    t.strokeStyle = 'rgba(70, 130, 220, 0.95)';
+    t.lineWidth = Math.min(5, 1.5 + c.flow / 14);
+    t.beginPath();
+    t.moveTo(c.x * CELL + CELL / 2, c.y * CELL + CELL / 2);
+    t.lineTo(d.x * CELL + CELL / 2, d.y * CELL + CELL / 2);
+    t.stroke();
+  }
+}
+
+function drawMap() {
+  const { width: W, height: H, cells } = state.sim.world;
+  const snap = snapAt(state.t);
+  const { owners, soc } = snap;
+  ctx.clearRect(0, 0, W * CELL, H * CELL);
+  ctx.drawImage(terrain, 0, 0, W * CELL, H * CELL);
+
+  // Fill: who owns each cell, or what they believe
+  if (state.mode !== 'terrain') {
+    for (const c of cells) {
+      const o = owners[c.id];
+      if (o < 0) continue;
+      if (state.mode === 'political') ctx.fillStyle = socColor(o, 0.58);
+      else if (state.mode === 'trade') ctx.fillStyle = socColor(o, 0.28);
+      else if (state.mode === 'government') {
+        // Colour by form of government; faded when its legitimacy is low
+        const g = soc.get(o);
+        ctx.fillStyle = `rgba(${ORDERS[g.order].colour.join(',')}, ${0.35 + 0.45 * g.legitimacy})`;
+      }
+      else {
+        const f = soc.get(o)?.faithId;
+        ctx.fillStyle = f ? faithColor(f, 0.6) : 'rgba(110, 100, 90, 0.35)';
+      }
+      ctx.fillRect(c.x * CELL, c.y * CELL, CELL, CELL);
+    }
+  }
+
+  // Borders between societies
+  const edge = (x1, y1, x2, y2) => { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); };
+  ctx.beginPath();
+  ctx.strokeStyle = state.mode === 'terrain' ? 'rgba(30, 25, 20, 0.45)' : 'rgba(30, 25, 20, 0.8)';
+  ctx.lineWidth = 1.2;
+  for (const c of cells) {
+    const o = owners[c.id];
+    if (c.x + 1 < W && owners[c.id + 1] !== o && (o >= 0 || owners[c.id + 1] >= 0))
+      edge((c.x + 1) * CELL, c.y * CELL, (c.x + 1) * CELL, (c.y + 1) * CELL);
+    if (c.y + 1 < H && owners[c.id + W] !== o && (o >= 0 || owners[c.id + W] >= 0))
+      edge(c.x * CELL, (c.y + 1) * CELL, (c.x + 1) * CELL, (c.y + 1) * CELL);
+  }
+  ctx.stroke();
+
+  // Selected society: bright outline
+  if (state.selected !== null && soc.has(state.selected)) {
+    ctx.beginPath();
+    ctx.strokeStyle = '#fff6d8';
+    ctx.lineWidth = 3;
+    const sel = state.selected;
+    for (const c of cells) {
+      if (owners[c.id] !== sel) continue;
+      if (c.x + 1 >= W || owners[c.id + 1] !== sel) edge((c.x + 1) * CELL, c.y * CELL, (c.x + 1) * CELL, (c.y + 1) * CELL);
+      if (c.x === 0 || owners[c.id - 1] !== sel) edge(c.x * CELL, c.y * CELL, c.x * CELL, (c.y + 1) * CELL);
+      if (c.y + 1 >= H || owners[c.id + W] !== sel) edge(c.x * CELL, (c.y + 1) * CELL, (c.x + 1) * CELL, (c.y + 1) * CELL);
+      if (c.y === 0 || owners[c.id - W] !== sel) edge(c.x * CELL, c.y * CELL, (c.x + 1) * CELL, c.y * CELL);
+    }
+    ctx.stroke();
+  }
+
+  // Focused event: rings around a few places, or shading when it covers a whole region
+  const focus = state.focusEvent?.cells || [];
+  if (focus.length > 3) {
+    ctx.fillStyle = 'rgba(255, 223, 107, 0.55)';
+    for (const id of focus) ctx.fillRect(cells[id].x * CELL, cells[id].y * CELL, CELL, CELL);
+  } else {
+    ctx.strokeStyle = '#ffdf6b';
+    ctx.lineWidth = 2.5;
+    for (const id of focus) {
+      const c = cells[id];
+      ctx.beginPath();
+      ctx.arc(c.x * CELL + CELL / 2, c.y * CELL + CELL / 2, CELL * 0.9, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  // Trade network: land routes solid, sea routes dashed
+  if (state.mode === 'trade') {
+    const centre = id => { const c = cells[soc.get(id).capital]; return [c.x * CELL + CELL / 2, c.y * CELL + CELL / 2]; };
+    ctx.lineCap = 'round';
+    for (const [a, b, bySea] of snap.trade) {
+      if (!soc.has(a) || !soc.has(b)) continue;
+      const [x1, y1] = centre(a), [x2, y2] = centre(b);
+      ctx.setLineDash(bySea ? [5, 4] : []);
+      ctx.strokeStyle = bySea ? 'rgba(255, 236, 170, 0.95)' : 'rgba(40, 30, 20, 0.75)';
+      ctx.lineWidth = bySea ? 2 : 1.6;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+
+  // Capitals and names of the largest societies
+  const top = [...soc.entries()].sort((a, b) => b[1].pop - a[1].pop).slice(0, 10);
+  ctx.font = `600 ${Math.round(CELL * 0.72)}px "Iowan Old Style", Palatino, Georgia, serif`;
+  ctx.textBaseline = 'middle';
+  const placed = []; // label boxes already drawn, largest societies first
+  const overlaps = r => placed.some(p => r.x < p.x + p.w && p.x < r.x + r.w && r.y < p.y + p.h && p.y < r.y + r.h);
+  for (const [id, s] of top) {
+    const c = cells[s.capital];
+    const x = c.x * CELL + CELL / 2, y = c.y * CELL + CELL / 2;
+    ctx.fillStyle = '#1d1915';
+    ctx.beginPath();
+    ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    const name = society(id).name;
+    const w = ctx.measureText(name).width, h = CELL * 0.8;
+    // Right of the dot, else left of it, else leave this label out
+    const spot = [x + 6, x - 6 - w].map(tx => ({ x: tx, y: y - h / 2, w, h }))
+      .find(r => r.x >= 0 && r.x + w <= W * CELL && !overlaps(r));
+    if (!spot) continue;
+    placed.push(spot);
+    const tx = spot.x;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(20, 16, 12, 0.85)';
+    ctx.strokeText(name, tx, y - 1);
+    ctx.fillStyle = '#fffaf0';
+    ctx.fillText(name, tx, y - 1);
+  }
+}
+
+function cellAt(evt) {
+  const r = canvas.getBoundingClientRect();
+  const { width: W, height: H } = state.sim.world;
+  const x = Math.floor(((evt.clientX - r.left) / r.width) * W);
+  const y = Math.floor(((evt.clientY - r.top) / r.height) * H);
+  return x >= 0 && y >= 0 && x < W && y < H ? state.sim.world.cells[y * W + x] : null;
+}
+
+function showTooltip(evt) {
+  const tip = $('#tooltip');
+  const c = state.sim && cellAt(evt);
+  if (!c) { tip.hidden = true; return; }
+  const snap = snapAt(state.t);
+  const o = snap.owners[c.id];
+  const land = c.landmass !== null ? state.sim.world.landmasses[c.landmass] : null;
+  const lines = [`<b>${BIOME_LABELS[c.biome]}</b>${c.river ? ' · river' : ''}${c.coastal ? ' · coast' : ''}` +
+    (land ? ` · ${land.kind === 'continent' ? `continent ${land.id + 1}` : land.kind}` : '')];
+  if (c.biome !== 'ocean') {
+    lines.push(`Soil ${c.soil.base.toFixed(2)} · water ${c.freshWater.toFixed(2)} · ${c.temperature > 0.66 ? 'warm' : c.temperature > 0.33 ? 'temperate' : 'cold'}`);
+    const ores = ['copper', 'tin', 'iron'].filter(k => c.resources[k] > 0.2);
+    if (ores.length) lines.push(`Ores: ${ores.join(', ')}`);
+  }
+  if (o >= 0) {
+    const s = snap.soc.get(o);
+    lines.push(`<b>${esc(society(o).name)}</b> · ${fmt(s.pop)} people · ${s.lifestyle}`);
+  }
+  tip.innerHTML = lines.join('<br>');
+  tip.hidden = false;
+  const frame = canvas.parentElement.getBoundingClientRect();
+  let left = evt.clientX - frame.left + 14, top = evt.clientY - frame.top + 14;
+  if (left + tip.offsetWidth > frame.width) left -= tip.offsetWidth + 28;
+  if (top + tip.offsetHeight > frame.height) top -= tip.offsetHeight + 28;
+  tip.style.left = `${left}px`;
+  tip.style.top = `${top}px`;
+}
+
+/* ---------- side panels ---------- */
+
+function renderLegend() {
+  const el = $('#legend');
+  if (state.mode === 'terrain') {
+    el.innerHTML = Object.entries(BIOME_LABELS).map(([k, v]) =>
+      `<span><i style="background:rgb(${BIOME_COLORS[k].join(',')})"></i>${v}</span>`).join('') +
+      '<span><i style="background:rgb(70,130,220)"></i>River</span>';
+  } else if (state.mode === 'faith') {
+    const counts = new Map();
+    for (const s of snapAt(state.t).soc.values()) counts.set(s.faithId || 0, (counts.get(s.faithId || 0) || 0) + s.pop);
+    el.innerHTML = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([f, pop]) =>
+      `<span><i style="background:${f ? faithColor(f) : 'rgba(110,100,90,0.5)'}"></i>${f ? esc(faith(f).name) : 'Ancestral beliefs'} (${fmt(pop)})</span>`).join('');
+  } else if (state.mode === 'government') {
+    const counts = {};
+    for (const s of snapAt(state.t).soc.values()) counts[s.order] = (counts[s.order] || 0) + 1;
+    el.innerHTML = Object.entries(ORDERS).filter(([k]) => counts[k]).map(([k, o]) =>
+      `<span><i style="background:rgb(${o.colour.join(',')})"></i>${o.label} (${counts[k]})</span>`).join('') +
+      '<span>Faded colour = low legitimacy.</span>';
+  } else if (state.mode === 'trade') {
+    const t = snapAt(state.t).trade;
+    el.innerHTML = `<span><i style="background:rgba(40,30,20,0.75)"></i>Land trade (${t.filter(x => !x.at(2)).length})</span>` +
+      `<span><i style="background:rgb(255,236,170)"></i>Sea trade (${t.filter(x => x.at(2)).length})</span>` +
+      '<span>Trade spreads skills, builds trust and adds food security.</span>';
+  } else {
+    el.innerHTML = '<span>Colours are societies; black dots are capitals. Click a society to follow it.</span>';
+  }
+}
+
+function renderRanking() {
+  const snap = snapAt(state.t);
+  const top = [...snap.soc.entries()].sort((a, b) => b[1].pop - a[1].pop).slice(0, 12);
+  $('#ranking').innerHTML = top.map(([id, s]) =>
+    `<li data-soc="${id}" class="${id === state.selected ? 'sel' : ''}"><span class="swatch" style="background:${socColor(id)}"></span>` +
+    `<span class="name">${esc(society(id).name)}</span><span class="num">${fmt(s.pop)} · ${s.cells} cells</span></li>`).join('');
+  const total = [...snap.soc.values()].reduce((a, s) => a + s.pop, 0);
+  $('#world-stats').textContent = `${snap.soc.size} societies · ${fmt(total)} people`;
+}
+
+function filteredEvents() {
+  if (!state.filtered) {
+    const sel = state.selected;
+    state.filtered = state.sim.chronicle.events.filter(e =>
+      e.importance >= state.minImportance && (!state.onlySelected || sel === null || e.actors.includes(sel)));
+  }
+  return state.filtered;
+}
+
+function renderChronicle(scroll = true) {
+  const list = filteredEvents();
+  // Events up to the current year (the list is in time order)
+  let end = list.length;
+  while (end > 0 && list[end - 1].year > state.t) end--;
+  const start = Math.max(0, end - state.limit);
+  $('#show-earlier').hidden = start === 0;
+  $('#chronicle').innerHTML = list.slice(start, end).map(e => {
+    const because = e.causes.length ? `<span class="because">because of ${e.causes.map(causeText).join(', ')}</span>` : '';
+    return `<li class="imp${e.importance}${state.focusEvent === e ? ' on' : ''}" data-ev="${e.id}">` +
+      `<span class="yr">${e.year}</span><span class="txt">${narrate(e)}${because}</span></li>`;
+  }).join('') || '<li><span></span><span class="txt">Nothing yet.</span></li>';
+  if (scroll) {
+    const tab = $('#tab-chronicle');
+    tab.scrollTop = tab.scrollHeight;
+  }
+}
+
+function showTab(name) {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  $('#tab-chronicle').hidden = name !== 'chronicle';
+  $('#tab-details').hidden = name !== 'details';
+}
+
+function showDetailsHint() {
+  $('#details').innerHTML = '<p class="hint">Click a society on the map, or any name or event in the chronicle.</p>';
+}
+
+function eventList(events, max = 25) {
+  if (!events.length) return '<p class="hint">None.</p>';
+  return `<ul class="events">${events.slice(0, max).map(e =>
+    `<li data-ev="${e.id}"><span class="yr">${e.year}</span>${narrate(e)}</li>`).join('')}</ul>`;
+}
+
+function showSociety(id) {
+  const s = society(id);
+  if (!s) return;
+  const sim = state.sim;
+  const snap = snapAt(state.t);
+  const now = snap.soc.get(id);
+  const parent = s.parentId ? society(s.parentId) : null;
+  const children = sim.societies.filter(x => x.parentId === id);
+  const ended = s.extinct ? `${FATES[s.fate] || 'ended'} in ${s.endedYear}` +
+    (s.successorIds.length ? ` — people joined ${s.successorIds.map(linkSoc).join(', ')}` : '') : null;
+
+  let status;
+  if (state.t < s.foundedYear) status = `<p class="sub">Not yet founded in year ${state.t} (founded ${s.foundedYear}).</p>`;
+  else if (!now) status = `<p class="sub">No longer exists in year ${state.t}.</p>`;
+  else {
+    const ruler = now.rulerId ? personById(sim, now.rulerId) : null;
+    status = `<dl>
+      <dt>Population</dt><dd>${fmt(now.pop)}</dd>
+      <dt>Land</dt><dd>${now.cells} cells · ${now.lifestyle}</dd>
+      <dt>Happiness</dt><dd>${Math.round(now.happiness * 100)}%</dd>
+      <dt>Government</dt><dd>${ORDERS[now.order].label} since ${now.orderSince} · legitimacy ${Math.round(now.legitimacy * 100)}%</dd>
+      <dt>Faith</dt><dd>${faithName(now.faithId)}</dd>
+      <dt>Trade partners</dt><dd>${now.tradePartners}</dd>
+      ${ruler ? `<dt>${esc(rulerTitle(now.order, ruler.sex).replace(/^./, c => c.toUpperCase()))}</dt><dd>${linkPer(ruler.id)}</dd>` : ''}
+    </dl>`;
+  }
+
+  const skills = Object.entries(s.knowledge).filter(([, k]) => k.acquired <= state.t)
+    .map(([t, k]) => `<span class="chip" title="${esc(TECH[t].about)} (${k.source} ${k.acquired})">${esc(TECH[t].name)}</span>`).join('');
+  const traits = Object.entries(s.traits).map(([k, v]) =>
+    `<span>${k}</span><span class="bar"><i style="width:${Math.round(v * 100)}%"></i></span>`).join('');
+  const people = sim.individuals.filter(p => p.societyId === id && p.role !== 'martyr' && (p.tally.won || p.tally.discoveries ||
+    ['prophet', 'trendsetter', 'rebel', 'chief', 'statesman'].includes(p.role) || (p.role === 'ruler' && (p.died ?? sim.year) - p.roleSince >= 5)))
+    .sort((a, b) => a.born - b.born);
+  const events = sim.chronicle.events.filter(e => e.actors.includes(id) && e.importance >= 2);
+
+  $('#details').innerHTML = `
+    <h2><span class="swatch" style="background:${socColor(id)}"></span>${esc(s.name)}</h2>
+    <p class="sub">Founded ${s.foundedYear}${parent ? ` by people from ${linkSoc(parent.id)}` : ' — the first people'}${ended ? `; ${ended}` : ''}</p>
+    <h3>In year ${state.t}</h3>${status}
+    <h3>Skills in year ${state.t} <span class="note">hover for what they do</span></h3><div class="chips">${skills || '—'}</div>
+    <h3>Character today</h3><div class="bars">${traits}</div>
+    ${children.length ? `<h3>Daughter societies</h3><div class="chips">${children.map(c => `<span class="chip">${linkSoc(c.id)} ${c.foundedYear}</span>`).join('')}</div>` : ''}
+    <h3>Notable people</h3>${people.length ? `<ul>${people.slice(0, 30).map(p =>
+      `<li>${linkPer(p.id)} — ${p.role === 'ruler' ? `ruler ${p.roleSince}–${p.died ?? ''}` : `${ROLE_LABELS[p.role].toLowerCase()}, ${p.born}–${p.died ?? ''}`}</li>`).join('')}</ul>` : '<p class="hint">None recorded.</p>'}
+    <h3>History</h3>${eventList(events, 60)}`;
+  showTab('details');
+}
+
+function showPerson(id) {
+  const sim = state.sim;
+  const p = personById(sim, id);
+  if (!p) return;
+  const dyn = p.dynastyId ? sim.dynasties[p.dynastyId - 1] : null;
+  const events = sim.chronicle.events.filter(e => e.people.includes(id));
+  const traits = Object.entries(p.traits).map(([k, v]) =>
+    `<span>${k}</span><span class="bar"><i style="width:${Math.round(v * 100)}%"></i></span>`).join('');
+  const deaths = { natural: 'of natural causes', battle: 'in battle', martyred: 'as a martyr', deposed: 'deposed',
+                   fell_with_people: 'with their people' };
+  const t = p.tally;
+  $('#details').innerHTML = `
+    <h2>${esc(fullName(p))}</h2>
+    <p class="sub">${ROLE_LABELS[p.role]} of ${linkSoc(p.societyId)} · born ${p.born}` +
+    `${p.died !== null ? `, died ${p.died} ${deaths[p.death] || ''} (aged ${p.died - p.born})` : ' · still alive'}</p>
+    <dl>
+      ${p.role === 'ruler' ? `<dt>Reign</dt><dd>${p.roleSince}–${p.died ?? 'today'}</dd>` : ''}
+      ${dyn ? `<dt>Dynasty</dt><dd>${esc(dyn.name)} (${dyn.founded}–${dyn.ended ?? 'today'}, ${dyn.rulers.length} rulers)</dd>` : ''}
+      ${t.wars ? `<dt>Wars</dt><dd>${t.wars} fought, ${t.won} won${t.conquests ? `, ${t.conquests} conquests` : ''}</dd>` : ''}
+      ${t.discoveries ? `<dt>Discoveries</dt><dd>${t.discoveries}</dd>` : ''}
+    </dl>
+    <h3>Character</h3><div class="bars">${traits}</div>
+    <h3>Appears in</h3>${eventList(events, 40)}`;
+  showTab('details');
+}
+
+function showEvent(id) {
+  const sim = state.sim;
+  const e = sim.chronicle.get(id);
+  if (!e) return;
+  state.focusEvent = e;
+  // Why: conditions at the time, then the chain of earlier events, walked back in time
+  const conds = ev => ev.causes.filter(c => c.kind === 'condition').map(c => `<span class="chip">${causeText(c)}</span>`).join(' ');
+  const linked = ev => ev.causes.filter(c => c.kind === 'event').map(c => sim.chronicle.get(c.eventId));
+  const tree = ev => `<li><span class="yr">${ev.year}</span>${linkEv(ev, narrate(ev))} ${conds(ev)}` +
+    (linked(ev).length ? `<ul class="tree">${linked(ev).map(tree).join('')}</ul>` : '') + '</li>';
+  const led = sim.chronicle.events.filter(x => x.causes.some(c => c.eventId === id));
+  $('#details').innerHTML = `
+    <p class="sub">Year ${e.year} · ${e.type.replace(/_/g, ' ')}</p>
+    <p class="narr">${narrate(e)}</p>
+    <h3>Why it happened</h3>
+    ${e.causes.length ? `<div class="chips">${conds(e)}</div>` +
+      (linked(e).length ? `<ul class="tree">${linked(e).map(tree).join('')}</ul>` : '') : '<p class="hint">No recorded causes.</p>'}
+    <h3>What it led to</h3>${eventList(led)}`;
+  showTab('details');
+  setYear(e.year);
+}
+
+/* ---------- interaction ---------- */
+
+function select(id) {
+  state.selected = id;
+  state.filtered = null;
+  $('#selected-name').textContent = id !== null ? society(id).name : 'selected society';
+}
+
+function setYear(t) {
+  state.t = Math.max(0, Math.min(state.years, Math.round(t / SNAP_EVERY) * SNAP_EVERY));
+  $('#year').value = state.t;
+  renderAll();
+}
+
+function renderAll(scroll = true) {
+  if (!state.sim) return;
+  $('#year-label').textContent = `Year ${state.t}`;
+  drawMap();
+  renderLegend();
+  renderRanking();
+  renderChronicle(scroll);
+}
+
+function stopPlaying() {
+  state.playing = false;
+  clearInterval(state.playTimer);
+  $('#play').textContent = '▶';
+}
+
+function togglePlay() {
+  if (state.playing) return stopPlaying();
+  if (state.t >= state.years) setYear(0);
+  state.playing = true;
+  $('#play').textContent = '❚❚';
+  state.playTimer = setInterval(() => {
+    if (state.t >= state.years) return stopPlaying();
+    setYear(state.t + SNAP_EVERY);
+  }, 90);
+}
+
+/** Clicks on names, events and list rows anywhere in the page */
+document.addEventListener('click', evt => {
+  const a = evt.target.closest('[data-soc], [data-per], [data-ev]');
+  if (!a || !state.sim) return;
+  evt.preventDefault();
+  if (a.dataset.soc) { select(+a.dataset.soc); showSociety(+a.dataset.soc); renderAll(false); }
+  else if (a.dataset.per) showPerson(+a.dataset.per);
+  else if (a.dataset.ev) showEvent(+a.dataset.ev);
+});
+
+canvas.addEventListener('click', evt => {
+  if (!state.sim) return;
+  const c = cellAt(evt);
+  const o = c ? snapAt(state.t).owners[c.id] : -1;
+  select(o >= 0 ? o : null);
+  state.focusEvent = null;
+  if (o >= 0) showSociety(o); else showDetailsHint();
+  renderAll(false);
+});
+canvas.addEventListener('mousemove', showTooltip);
+canvas.addEventListener('mouseleave', () => ($('#tooltip').hidden = true));
+
+$('#year').addEventListener('input', e => { stopPlaying(); setYear(+e.target.value); });
+$('#play').addEventListener('click', togglePlay);
+document.querySelectorAll('.modes button').forEach(b => b.addEventListener('click', () => {
+  state.mode = b.dataset.mode;
+  document.querySelectorAll('.modes button').forEach(x => x.classList.toggle('on', x === b));
+  renderAll(false);
+}));
+document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+$('#importance').addEventListener('change', e => { state.minImportance = +e.target.value; state.filtered = null; state.limit = 250; renderChronicle(); });
+$('#only-selected').addEventListener('change', e => { state.onlySelected = e.target.checked; state.filtered = null; renderChronicle(); });
+$('#show-earlier').addEventListener('click', () => { state.limit += 500; renderChronicle(false); });
+$('#random-seed').addEventListener('click', () => { $('#seed').value = 1 + Math.floor(Math.random() * 99999); });
+$('#run-form').addEventListener('submit', e => { e.preventDefault(); run(+$('#seed').value || 1, +$('#years').value, +$('#continents').value); });
+document.addEventListener('keydown', e => {
+  if (!state.sim || e.target.matches('input, select')) return;
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  if (e.code === 'ArrowRight') { stopPlaying(); setYear(state.t + SNAP_EVERY); }
+  if (e.code === 'ArrowLeft') { stopPlaying(); setYear(state.t - SNAP_EVERY); }
+});
+
+/* ---------- start ---------- */
+
+const params = new URLSearchParams(location.hash.slice(1));
+if (params.get('seed')) $('#seed').value = params.get('seed');
+if (params.get('years')) $('#years').value = params.get('years');
+if (params.get('continents')) $('#continents').value = params.get('continents');
+run(+$('#seed').value || 42, +$('#years').value || 1000, +$('#continents').value || 2);
+
+return {  };
+})();
+</script>
+</body>
+</html>
