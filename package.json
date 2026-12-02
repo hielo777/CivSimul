@@ -6,6 +6,7 @@
   "scripts": {
     "demo": "node demo.js 42 1000 --tree",
     "view": "node serve.js",
-    "build": "node build.js"
+    "build": "node build.js",
+    "balance": "node tools/balance.js"
   }
 }

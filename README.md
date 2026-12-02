@@ -21,6 +21,16 @@ The simulation runs in the page. Choose a seed and a length, then explore:
 
 `npm run build` writes `dist/civ-simul.html`, a single self-contained file that opens straight from disk and can be shared.
 
+**Balancing report:**
+
+```
+npm run balance                                   # 40 seeds × 1000 years
+node tools/balance.js --seeds 100 --years 1500 --continents 1
+node tools/balance.js --json > runs.json          # raw numbers per run
+```
+
+This runs many seeds in parallel and prints the mean, median and range of wars, conquests, secessions and famines per century, society lifespans, empire sizes, when key skills first appear, when the second continent is reached, and how societies end, plus a wars-by-century curve. `TARGETS` at the top of `tools/balance.js` says what a healthy history looks like; metrics outside it are flagged. Use it to check any tuning change against many worlds instead of one.
+
 **In the terminal:**
 
 ```
@@ -57,6 +67,7 @@ The same seed always gives the same history.
 | `viewer/` | Browser viewer (`index.html`, `app.js`, `style.css`) |
 | `serve.js` | Tiny local server for the viewer (`npm run view`) |
 | `build.js` | Bundles everything into `dist/civ-simul.html` (`npm run build`) |
+| `tools/balance.js` | Balancing report over many seeds (`npm run balance`) |
 
 The modules are standard ES modules, so the same code can run in a browser later.
 
@@ -104,5 +115,5 @@ Skills spread in three ways: discovery (more likely with a living inventor, curi
 2. For each society: capacity and pressure, births and deaths, famine, discovery, loss of skills, settling, migration, expansion or splitting, happiness and unrest.
 3. Trade between neighbours, by land and by sea.
 4. Notable individuals: ageing and death, succession, new prophets, trendsetters and rebels, spread of faiths.
-5. Contact and war between neighbours.
+5. Contact and war between neighbours. Wars start from grudges, real hunger, ambition, martial culture and faith, held back by kinship, trust, war weariness and a 10–25-year truce after each war.
 6. Relations fade: kinship over generations, grudges over decades.

@@ -150,6 +150,7 @@ export function step(sim, years) {
       // --- Happiness and unrest (secession, dissolution, factions leaving)
       updateHappiness(s, leadershipMood(sim, s));
       s.traits.martial += (0.25 - s.traits.martial) * 0.003; // martial fervour fades without new victories
+      s.stats.weariness = (s.stats.weariness || 0) * 0.95;      // war weariness fades (half-life ~14 years)
       // A coastal people with boats turns to the sea; landlocked ones forget it
       const seaward = (s.knowledge.boats || s.knowledge.sailing) && territoryCells(s, world).some(c => c.coastal);
       s.traits.seafaring += ((seaward ? (s.knowledge.sailing ? 0.7 : 0.4) : 0) - s.traits.seafaring) * 0.01;

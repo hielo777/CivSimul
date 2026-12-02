@@ -107,7 +107,8 @@ export function createSociety({ id, name = null, year, cellId, population = 60, 
     happiness: 0.6,
     knowledge: { foraging: { acquired: year, source: 'innate', fromId: null, retention: 1, suppressed: false } },
     // shock: recent losses (famine, war, disaster) that weigh on happiness; fades each year
-    stats: { capacity: 0, pressure: 0, yearsUnderPressure: 0, shock: 0 },
+    // weariness: exhaustion from recent wars (0–0.9), lowers the appetite for new ones
+    stats: { capacity: 0, pressure: 0, yearsUnderPressure: 0, shock: 0, weariness: 0 },
     // Lightweight per-society memory; grudges, sacred places etc. will live here later
     memory: { abandoned: {} }, // cellId -> year left
   };

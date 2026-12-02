@@ -32,12 +32,17 @@ export function conflictPhase(sim) {
         if (kinship < 0.1) chronicle.record({ year: sim.year, type: 'contact', actors: [a.id, d.id] });
       }
       if (d.memory.lastWarYear === sim.year) continue;
+      if (rel.truceUntil > sim.year) continue; // a truce holds after every war
 
       const A = militaryStrength(a);
       const D = militaryStrength(d) * (d.lifestyle === 'settled' ? 1.25 : 1); // defenders' advantage
       const grudge = grievanceOf(rel, a.id);
+      // Land hunger means real hunger: well above carrying capacity, not just living at it
+      const hungry = Math.max(0, a.stats.pressure - 1.1);
       let p = 0.0005 + a.traits.martial * 0.004 + grudge * 0.02 +
-              (a.stats.pressure > 1 ? 0.008 : 0) + (a.happiness < 0.4 ? 0.004 : 0);
+              Math.min(0.01, hungry * 0.05) + (a.happiness < 0.4 ? 0.004 : 0);
+      // War weariness: a people exhausted by recent wars has little appetite for another
+      p *= 1 - (a.stats.weariness || 0);
       // Rulers tilt the odds: ambitious and cruel ones start more wars
       const ruler = currentRuler(sim, a);
       if (ruler) p *= 0.7 + ruler.traits.ambition * 0.6 + ruler.traits.cruelty * 0.2;
@@ -53,7 +58,7 @@ export function conflictPhase(sim) {
       const previous = chronicle.lastBetween('war', a.id, d.id);
       if (previous) causes.push({ kind: 'event', key: 'previous_war', eventId: previous.id });
       if (grudge > 0.2) causes.push({ kind: 'condition', key: 'grievance', value: +grudge.toFixed(2) });
-      if (a.stats.pressure > 1) causes.push({ kind: 'condition', key: 'land_hunger' });
+      if (hungry > 0) causes.push({ kind: 'condition', key: 'land_hunger' });
       if (a.traits.martial > 0.5) causes.push({ kind: 'condition', key: 'martial_culture' });
       if (a.happiness < 0.4) causes.push({ kind: 'condition', key: 'unrest_at_home' });
       if (ruler && ruler.traits.ambition > 0.7) causes.push({ kind: 'condition', key: 'ambitious_ruler' });
@@ -106,6 +111,10 @@ export function wageWar(sim, a, d, A, D, causes) {
   addGrievance(rel, w.id, -0.1);
   rel.trust = Math.max(0, rel.trust - 0.2);
   a.memory.lastWarYear = d.memory.lastWarYear = sim.year;
+  rel.truceUntil = sim.year + 10 + Math.floor(rng() * 16); // 10–25 years of truce between these two
+  // Both sides grow weary of war (losers more); it fades over a generation (sim.js)
+  w.stats.weariness = Math.min(0.9, (w.stats.weariness || 0) + 0.15);
+  l.stats.weariness = Math.min(0.9, (l.stats.weariness || 0) + 0.3);
 
   leaders[w.id].forEach(x => x.tally.won++);
   w.traits.martial = Math.min(1, w.traits.martial + 0.01); // victory breeds a martial culture (it fades in peace, see sim.js)

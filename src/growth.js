@@ -22,7 +22,9 @@ export function trySplit(sim, parent, reason, extraCauses = [], people = []) {
   if (pop < 80) return null;
 
   const reach = parent.lifestyle === 'nomadic' ? 4 : 3;
-  const share = 0.25 + rng() * 0.15; // 25–40 % leave
+  let share = 0.25 + rng() * 0.15; // 25–40 % leave
+  // Colonists sail in small parties (60–200 people), however large the mother society
+  if (reason === 'colonization') share = Math.min(share, (60 + rng() * 140) / pop);
   // Where they can get to: by land, and over water if they have boats or ships.
   // Colonists (reason 'colonization') only go by sea.
   const routes = reachable(world, parent, reason === 'colonization' ? 0 : reach);
