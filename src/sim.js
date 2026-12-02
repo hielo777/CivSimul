@@ -1,4 +1,6 @@
 /** The simulation state and the yearly loop that connects all systems */
+import { ordersPhase } from './orders.js';
+import { orderOf } from './orderTypes.js';
 import { tradePhase } from './trade.js';
 import { reachable } from './travel.js';
 import { mulberry32 } from './config.js';
@@ -59,7 +61,7 @@ export function step(sim, years) {
         if (!canDiscover(s, world, tagId, sim)) continue;
         const pop = totalPopulation(s);
         const chance = TECH[tagId].discovery * (0.5 + s.traits.curious) * Math.log10(Math.max(pop, 10)) *
-                       (inventor ? 2 : 1) * (s.knowledge.writing ? 1.25 : 1);
+                       (inventor ? 2 : 1) * (s.knowledge.writing ? 1.25 : 1) * orderOf(s).discovery;
         if (rng() < chance) {
           s.knowledge[tagId] = { acquired: sim.year, source: 'invented', fromId: null, retention: 1, suppressed: false };
           if (!inventor && pop >= 150 && rng() < 0.5) inventor = createIndividual(sim, s, 'inventor');
@@ -166,6 +168,7 @@ export function step(sim, years) {
 
     tradePhase(sim);
     individualsPhase(sim);
+    ordersPhase(sim);
     conflictPhase(sim);
     for (const s of sim.societies) checkExtinction(sim, s);
 

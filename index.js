@@ -17,4 +17,6 @@ export * from './src/unrest.js';
 export * from './src/conflict.js';
 export * from './src/individuals.js';
 export * from './src/importance.js';
+export * from './src/orderTypes.js';
+export * from './src/orders.js';
 export * from './src/sim.js';

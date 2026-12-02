@@ -1,4 +1,5 @@
 /** Happiness, unrest, secession and dissolution */
+import { orderOf, newOrder, adjustLegitimacy } from './orderTypes.js';
 import { clamp01 } from './util.js';
 import { dist, neighbors } from './world.js';
 import { territoryCells, totalPopulation } from './society.js';
@@ -12,7 +13,8 @@ export function updateHappiness(s, mood = 0) {
   // Large states are harder to hold together: a slow pull, not a cliff
   // Writing (records, administration) lets a state hold twice as much land before it strains
   const admin = s.knowledge.writing ? 0.5 : 1;
-  const overextension = s.lifestyle === 'settled' ? Math.min(0.25, Math.max(0, s.territory.length - 10) * 0.008 * admin) : 0;
+  const overextension = s.lifestyle === 'settled'
+    ? Math.min(0.25, Math.max(0, s.territory.length - 10) * 0.008 * admin * orderOf(s).admin) : 0;
   const crowding = Math.max(0, Math.log10(Math.max(totalPopulation(s), 1)) - 3) * 0.08;
   const target = clamp01(0.8 - hunger - s.stats.shock - overextension - crowding + (s.traits.egalitarian - 0.5) * 0.1 + mood);
   s.happiness += (target - s.happiness) * 0.15;
@@ -28,9 +30,13 @@ export function updateHappiness(s, mood = 0) {
 export function handleUnrest(sim, s) {
   // A rebel makes unrest more likely to boil over, and leads whatever follows
   const rebel = livingWith(sim, s, 'rebel');
-  if (s.happiness >= 0.3 || sim.rng() > (rebel ? 0.1 : 0.06)) return;
+  // A discredited government makes unrest far more likely to boil over
+  const L = s.order?.legitimacy ?? 0.5;
+  const fragile = L < 0.3 ? 1 + (0.3 - L) * 3 : 1;
+  if (s.happiness >= 0.3 || sim.rng() > (rebel ? 0.1 : 0.06) * fragile) return;
   const causes = [{ kind: 'condition', key: 'unrest', value: +s.happiness.toFixed(2) }];
   if (rebel) causes.push({ kind: 'condition', key: 'rebellion' });
+  if (L < 0.3) causes.push({ kind: 'condition', key: 'low_legitimacy', value: +L.toFixed(2) });
   const people = rebel ? [rebel.id] : [];
   if (s.stats.pressure > 1) causes.push({ kind: 'condition', key: 'hunger' });
   if (s.lifestyle === 'settled' && s.territory.length > 8) causes.push({ kind: 'condition', key: 'overextension' });
@@ -43,7 +49,10 @@ export function handleUnrest(sim, s) {
   // The rebel goes with the breakaway and leads it
   if (rebel && child) {
     rebel.societyId = child.id;
-    if (child.lifestyle === 'settled') enthrone(sim, child, rebel, { newDynasty: true });
+    if (child.lifestyle === 'settled') {
+      enthrone(sim, child, rebel, { newDynasty: true });
+      if (child.order.type !== 'republic') child.order = newOrder('monarchy', sim.year, 0.8);
+    }
     else rebel.role = 'chief';
   }
   s.happiness = Math.min(1, s.happiness + 0.15); // tension released
@@ -69,6 +78,9 @@ export function secede(sim, s, causes, people = []) {
   const child = spawnChild(sim, s, { cellId: seed.id, frac: taken.length / cells.length,
     relation: { kinship: 0.8, trust: 0.2, grievance: 0.5, origin: 'secession' } });
   child.lifestyle = 'settled';
+  // Republican ideas travel with the breakaway; otherwise it starts as a chiefdom under its leader
+  child.order = newOrder(s.order?.type === 'republic' ? 'republic' : 'chiefdom', sim.year, 0.8);
+  adjustLegitimacy(s, -0.1);
   child.territory = taken.map(c => c.id);
   taken.forEach(c => (c.ownerId = child.id));
   s.territory = s.territory.filter(id => !takenIds.has(id));

@@ -1,4 +1,5 @@
 /** Contact and war */
+import { orderOf, adjustLegitimacy } from './orderTypes.js';
 import { FIGHTING_AGE, randInt } from './util.js';
 import { neighbors } from './world.js';
 import { territoryCells } from './society.js';
@@ -13,7 +14,7 @@ export function militaryStrength(s) {
   if (s.knowledge.ironWorking) tech *= 1.3;
   if (s.knowledge.animalHusbandry) tech *= 1.1;
   // morale matters; a living general (stats.commander) adds 30 %
-  return fighters * (0.6 + s.traits.martial) * tech * (0.5 + s.happiness) * (s.stats.commander || 1);
+  return fighters * (0.6 + s.traits.martial) * tech * (0.5 + s.happiness) * (s.stats.commander || 1) * orderOf(s).military;
 }
 
 /** Neighbours get to know each other; some of them go to war. */
@@ -49,7 +50,9 @@ export function conflictPhase(sim) {
       // Faith: shared faith restrains, different faiths give zealots a cause
       const holy = a.faithId && d.faithId && a.faithId !== d.faithId && a.traits.pious > 0.6;
       if (a.faithId && a.faithId === d.faithId) p *= 0.6;
-      else if (holy) p += 0.0006 * a.traits.pious * (ruler ? 1 + ruler.traits.zeal : 1);
+      else if (holy) p += 0.0006 * a.traits.pious * (ruler ? 1 + ruler.traits.zeal : 1) * orderOf(a).holyWar;
+      // The form of government, and its vigour: young, confident orders expand; old ones stagnate
+      p *= orderOf(a).war * (0.6 + 0.8 * (a.order?.legitimacy ?? 0.5));
       p *= Math.min(2, A / Math.max(D, 1));          // rarely attack someone stronger
       p *= (1 - rel.kinship * 0.8) * (1 - rel.trust * 0.5);
       if (rng() >= p) continue;
@@ -114,6 +117,8 @@ export function wageWar(sim, a, d, A, D, causes) {
   rel.truceUntil = sim.year + 10 + Math.floor(rng() * 16); // 10–25 years of truce between these two
   // Both sides grow weary of war (losers more); it fades over a generation (sim.js)
   w.stats.weariness = Math.min(0.9, (w.stats.weariness || 0) + 0.15);
+  adjustLegitimacy(w, 0.03); // victory lends a government prestige; defeat costs it
+  adjustLegitimacy(l, -0.05);
   l.stats.weariness = Math.min(0.9, (l.stats.weariness || 0) + 0.3);
 
   leaders[w.id].forEach(x => x.tally.won++);
@@ -141,6 +146,7 @@ export function wageWar(sim, a, d, A, D, causes) {
   const crushed = aWins && militaryStrength(l) < 0.3 * militaryStrength(w) && rng() < 0.5;
   if (l.territory.length === 0 || crushed) {
     leaders[w.id].forEach(x => x.tally.conquests++);
+    adjustLegitimacy(w, 0.06);
     annex(sim, w, l, warId);
   }
   const general = livingWith(sim, w, 'general');

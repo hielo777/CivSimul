@@ -28,6 +28,7 @@ export const TARGETS = {
   'First writing (year)':             [200, 700],
   'Second continent reached (year)':  [200, 700],
   'Succession crises per succession': [0.05, 0.2],
+  'Changes of government per century': [1, 6],
 };
 
 /* ---------- one run ---------- */
@@ -55,6 +56,7 @@ async function measure(seed, years, continents) {
   const centuries = years / 100;
   const first = tag => ev.find(e => e.type === 'discovery' && e.data.tag === tag)?.year ?? null;
   const alive = sim.societies.filter(s => !s.extinct);
+  const settled = alive.filter(s => s.lifestyle === 'settled');
   const ended = sim.societies.filter(s => s.extinct);
   const fates = {};
   for (const s of ended) fates[s.fate] = (fates[s.fate] || 0) + 1;
@@ -84,7 +86,13 @@ async function measure(seed, years, continents) {
     'First iron (year)': first('ironWorking'),
     'Second continent reached (year)': secondContinent,
     'Succession crises per succession': successions > 0 ? count('succession_crisis') / successions : null,
+    'Changes of government per century': (count('new_order') + count('usurpation')) / centuries,
+    'Average legitimacy at end': settled.length ? settled.reduce((a, s) => a + s.order.legitimacy, 0) / settled.length : null,
+    'Average age of governments (years)': settled.length ? settled.reduce((a, s) => a + sim.year - s.order.since, 0) / settled.length : null,
     fates,
+    governments: alive.reduce((g, s) => ({ ...g, [s.order.type]: (g[s.order.type] || 0) + 1 }), {}),
+    changes: ev.filter(e => e.type === 'new_order' || e.type === 'usurpation')
+      .reduce((g, e) => { const k = e.type === 'usurpation' ? 'military (coup)' : e.data.to; return { ...g, [k]: (g[k] || 0) + 1 }; }, {}),
     warsByCentury,
   };
 }
@@ -140,7 +148,7 @@ async function main() {
 
   console.log(`\nCiv Simul balance report — ${runs.length} seeds (${o.from}–${o.from + runs.length - 1}), ` +
     `${o.years} years, continents: ${o.continents}  [${((Date.now() - t0) / 1000).toFixed(0)} s on ${nWorkers} cores]\n`);
-  const keys = Object.keys(runs[0]).filter(k => !['seed', 'fates', 'warsByCentury'].includes(k));
+  const keys = Object.keys(runs[0]).filter(k => !['seed', 'fates', 'warsByCentury', 'governments', 'changes'].includes(k));
   const width = Math.max(...keys.map(k => k.length));
   console.log(`${'Metric'.padEnd(width)}   ${'mean'.padStart(7)} ${'median'.padStart(7)} ${'min'.padStart(7)} ${'max'.padStart(7)}   target`);
   const flags = [];
@@ -160,6 +168,15 @@ async function main() {
   const totalEnded = Object.values(fates).reduce((a, b) => a + b, 0);
   console.log(`\nHow societies ended: ${Object.entries(fates).sort((a, b) => b[1] - a[1])
     .map(([f, n]) => `${f} ${Math.round((100 * n) / totalEnded)}%`).join(', ')}`);
+
+  const tally = field => {
+    const t = {};
+    for (const r of runs) for (const [k, n] of Object.entries(r[field])) t[k] = (t[k] || 0) + n;
+    const total = Object.values(t).reduce((a, b) => a + b, 0) || 1;
+    return Object.entries(t).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${Math.round((100 * n) / total)}%`).join(', ');
+  };
+  console.log(`Governments at the end: ${tally('governments')}`);
+  console.log(`Changes of government: ${tally('changes')}`);
 
   const centuries = runs[0].warsByCentury.length;
   const mean = Array.from({ length: centuries }, (_, i) => runs.reduce((a, r) => a + r.warsByCentury[i], 0) / runs.length);

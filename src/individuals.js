@@ -10,6 +10,7 @@ import { AGE_BAND_YEARS, AGE_BANDS, BASE_MORTALITY } from './config.js';
 import { byId, clamp01, randInt } from './util.js';
 import { makeName, totalPopulation } from './society.js';
 import { neighborSocieties, recentTroubles } from './relations.js';
+import { ORDERS, newOrder, adjustLegitimacy, rulerTitle } from './orderTypes.js';
 
 /**
  * @typedef {Object} Individual
@@ -17,7 +18,7 @@ import { neighborSocieties, recentTroubles } from './relations.js';
  * @property {string} name          personal name, from the society's language
  * @property {string|null} epithet  earned at death from deeds or character ('the Conqueror')
  * @property {number} societyId     current society (rebels can lead a breakaway)
- * @property {'ruler'|'chief'|'prophet'|'inventor'|'general'|'martyr'|'trendsetter'|'rebel'} role
+ * @property {'ruler'|'chief'|'prophet'|'inventor'|'general'|'martyr'|'trendsetter'|'rebel'|'statesman'} role
  * @property {number} roleSince     year the current role began (a ruler's reign)
  * @property {'female'|'male'} sex
  * @property {number} born
@@ -59,6 +60,7 @@ const ROLE_BIAS = {
   martyr:      { zeal: 0.4 },
   trendsetter: { charisma: 0.35 },
   rebel:       { ambition: 0.3, charisma: 0.25 },
+  statesman:   { charisma: 0.3, curiosity: 0.15 },
 };
 
 export function createIndividual(sim, s, role, { age = randInt(sim.rng, [20, 38]), dynastyId = null } = {}) {
@@ -107,13 +109,23 @@ function foundDynasty(sim, s, ruler) {
   return d;
 }
 
-function endDynasty(sim, dynastyId) {
+export function endDynasty(sim, dynastyId) {
   const d = dynastyId && sim.dynasties[dynastyId - 1];
   if (d && d.ended === null) d.ended = sim.year;
 }
 
-/** Put someone on the throne. A new dynasty starts unless they belong to the reigning one. */
-export function enthrone(sim, s, ind, { newDynasty = false } = {}) {
+/**
+ * Put someone in power. A new dynasty starts unless they belong to the reigning one.
+ * With dynastic: false (a theocracy's high priest) no dynasty is involved; the previous one ends.
+ */
+export function enthrone(sim, s, ind, { newDynasty = false, dynastic = true } = {}) {
+  if (!dynastic) {
+    if (s.lastDynastyId) endDynasty(sim, s.lastDynastyId);
+    s.lastDynastyId = null;
+    Object.assign(ind, { dynastyId: null, role: 'ruler', roleSince: sim.year, societyId: s.id });
+    s.rulerId = ind.id;
+    return null;
+  }
   if (newDynasty || !ind.dynastyId) {
     const prev = s.lastDynastyId;
     if (prev) endDynasty(sim, prev);
@@ -156,7 +168,7 @@ function onRulerDeath(sim, s, ruler) {
   const notable = reign >= 30 || ruler.tally.won >= 2 || ruler.tally.conquests >= 1 || ruler.death === 'battle';
   const deathId = notable
     ? sim.chronicle.record({ year: sim.year, type: 'ruler_death', actors: [s.id], people: [ruler.id],
-        data: { reign, cause: ruler.death } })
+        data: { reign, cause: ruler.death, title: rulerTitle(s.order?.type, ruler.sex) } })
     : null;
   succession(sim, s, ruler, deathId);
 }
@@ -166,16 +178,34 @@ function onRulerDeath(sim, s, ruler) {
  * an unhappy society, or an ambitious general or rebel waiting in the wings.
  * A contested crisis leaves a rebel behind, so the unrest system may split the society later.
  */
+/** A new reign brings some hope: legitimacy recovers part of the way toward 0.6 */
+function renewal(s) {
+  if (s.order && s.order.legitimacy < 0.6) s.order.legitimacy += (0.6 - s.order.legitimacy) * 0.3;
+}
+
 function succession(sim, s, dead, deathId) {
   const { rng, chronicle } = sim;
+  // A theocracy chooses a new high priest: no heirs, and seldom a crisis
+  if (s.order?.type === 'theocracy') {
+    const priest = createIndividual(sim, s, 'ruler', { age: randInt(rng, [40, 60]) });
+    enthrone(sim, s, priest, { dynastic: false });
+    renewal(s);
+    return;
+  }
   const hasHeir = rng() < 0.9;
   const heirAge = randInt(rng, [8, 45]);
   const general = livingWith(sim, s, 'general');
   const rival = general && general.traits.ambition > 0.5 ? general : livingWith(sim, s, 'rebel');
-  const crisisChance = 0.02 + (hasHeir ? 0 : 0.5) + (hasHeir && heirAge < 16 ? 0.1 : 0) +
-                       (s.happiness < 0.4 ? 0.05 : 0) + (rival ? 0.12 : 0);
+  const crisisChance = (0.02 + (hasHeir ? 0 : 0.5) + (hasHeir && heirAge < 16 ? 0.1 : 0) +
+                       (s.happiness < 0.4 ? 0.05 : 0) + (rival ? 0.12 : 0)) * ORDERS[s.order?.type || 'monarchy'].crisis;
   const heir = hasHeir ? createIndividual(sim, s, 'ruler', { age: heirAge, dynastyId: dead.dynastyId }) : null;
-  if (heir && rng() >= crisisChance) { enthrone(sim, s, heir); return; }
+  if (heir && rng() >= crisisChance) {
+    enthrone(sim, s, heir);
+    renewal(s);
+    // A strongman's heir rules by birth, not by the sword: military rule becomes a monarchy
+    if (s.order?.type === 'military') s.order = newOrder('monarchy', sim.year, 0.5);
+    return;
+  }
 
   // --- Crisis
   const claimant = rival || createIndividual(sim, s, 'rebel', { age: randInt(rng, [25, 50]) });
@@ -190,11 +220,13 @@ function succession(sim, s, dead, deathId) {
   if (usurped) {
     if (heir) killIndividual(sim, heir, 'deposed');
     const house = enthrone(sim, s, claimant, { newDynasty: true });
+    if (s.order) s.order.legitimacy = 0.55; // a new dynasty must earn its right to rule
     chronicle.record({ year: sim.year, type: 'succession_crisis', actors: [s.id], causes,
       people: [dead.id, claimant.id, ...(heir ? [heir.id] : [])],
       data: { outcome: 'usurped', dead: dead.id, claimant: claimant.id, heir: heir?.id ?? null, house: house.name } });
   } else {
     enthrone(sim, s, heir);
+    adjustLegitimacy(s, -0.15);
     claimant.role = 'rebel';
     claimant.roleSince = sim.year;
     s.happiness = Math.max(0, s.happiness - 0.15);
@@ -206,21 +238,29 @@ function succession(sim, s, dead, deathId) {
 
 /** A general with a string of victories may overthrow a weak or unpopular ruler */
 export function tryCoup(sim, s, general, warId) {
+  if (general.died !== null || general.tally.won < 3 || general.id === s.rulerId) return;
   const ruler = currentRuler(sim, s);
-  if (!ruler || general.died !== null || general.tally.won < 3) return;
-  const weak = ruler.traits.charisma < 0.4 || s.happiness < 0.45;
+  const republic = s.order?.type === 'republic';
+  if (!ruler && !republic) return;
+  // A weak ruler, an unhappy people or a discredited government invites a coup
+  const weak = (ruler && ruler.traits.charisma < 0.4) || s.happiness < 0.45 || (s.order?.legitimacy ?? 1) < 0.4;
   if (!weak || sim.rng() > 0.3 * general.traits.ambition) return;
-  s.rulerId = null; // so the deposed ruler's death doesn't trigger a succession
-  killIndividual(sim, ruler, 'deposed');
+  if (ruler) {
+    s.rulerId = null; // so the deposed ruler's death doesn't trigger a succession
+    killIndividual(sim, ruler, 'deposed');
+  }
+  const from = s.order?.type || 'monarchy';
   const house = enthrone(sim, s, general, { newDynasty: true });
-  sim.chronicle.record({ year: sim.year, type: 'usurpation', actors: [s.id], people: [general.id, ruler.id],
+  s.order = newOrder('military', sim.year, 0.65);
+  sim.chronicle.record({ year: sim.year, type: 'usurpation', actors: [s.id], people: [general.id, ...(ruler ? [ruler.id] : [])],
     causes: [{ kind: 'event', key: 'victories', eventId: warId }],
-    data: { general: general.id, ruler: ruler.id, won: general.tally.won, house: house.name } });
+    data: { general: general.id, ruler: ruler ? ruler.id : null, won: general.tally.won, house: house.name, from } });
 }
 
 /** Leadership and faith shift happiness: charisma lifts, cruelty weighs, a young faith gives hope */
 export function leadershipMood(sim, s) {
-  let mood = 0;
+  // The form of government, and whether people still believe in it
+  let mood = ORDERS[s.order?.type || 'band'].happiness + ((s.order?.legitimacy ?? 0.5) - 0.5) * 0.15;
   const ruler = currentRuler(sim, s);
   if (ruler) mood += (ruler.traits.charisma - 0.5) * 0.15 - Math.max(0, ruler.traits.cruelty - 0.5) * 0.2;
   const faith = s.faithId && sim.faiths[s.faithId - 1];
@@ -301,9 +341,10 @@ export function individualsPhase(sim) {
     s.stats.commander = livingWith(sim, s, 'general') ? 1.3 : 1;
 
     // A settled society that grows large enough gets its first ruler and dynasty
-    if (!s.rulerId && s.lifestyle === 'settled' && pop >= 400 && !s.lastDynastyId) {
+    if (!s.rulerId && s.lifestyle === 'settled' && pop >= 400 && s.order?.type === 'chiefdom') {
       const ruler = createIndividual(sim, s, 'ruler', { age: randInt(rng, [25, 45]) });
       const house = enthrone(sim, s, ruler, { newDynasty: true });
+      s.order = newOrder('monarchy', sim.year, 0.8);
       chronicle.record({ year: sim.year, type: 'dynasty_founded', actors: [s.id], people: [ruler.id],
         causes: [{ kind: 'condition', key: 'growing_society', value: Math.round(pop) }], data: { house: house.name } });
     }

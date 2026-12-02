@@ -4,7 +4,7 @@
  */
 import {
   createSim, step, NARRATE, BIOMES, TECH, totalPopulation, fullName, personById,
-  annotateImportance,
+  annotateImportance, ORDERS, rulerTitle,
 } from '../index.js';
 
 /* ---------- constants ---------- */
@@ -16,7 +16,7 @@ const BIOME_COLORS = {
 const BIOME_LABELS = { grassland: 'Grassland', forest: 'Forest', steppe: 'Steppe', desert: 'Desert',
   wetland: 'Wetland', mountain: 'Mountain', tundra: 'Tundra', ocean: 'Ocean' };
 const ROLE_LABELS = { ruler: 'Ruler', chief: 'Chief', prophet: 'Prophet', inventor: 'Inventor', general: 'General',
-  martyr: 'Martyr', trendsetter: 'Trendsetter', rebel: 'Rebel' };
+  martyr: 'Martyr', trendsetter: 'Trendsetter', rebel: 'Rebel', statesman: 'Statesman' };
 const FATES = { conquered: 'conquered', dissolved: 'dissolved', disaster: 'destroyed by disaster', died_out: 'died out' };
 const SNAP_EVERY = 5;
 const CELL = 18; // canvas pixels per cell (before device-pixel scaling)
@@ -72,7 +72,7 @@ function snapshot(sim) {
     if (s.extinct) continue;
     soc.set(s.id, { pop: Math.round(totalPopulation(s)), cells: s.territory.length, capital: s.capital,
       faithId: s.faithId, rulerId: s.rulerId, happiness: s.happiness, lifestyle: s.lifestyle,
-      tradePartners: s.stats.tradePartners || 0 });
+      tradePartners: s.stats.tradePartners || 0, order: s.order.type, orderSince: s.order.since, legitimacy: s.order.legitimacy });
   }
   const trade = (sim.trade || []).map(t => [t.a, t.b, t.bySea]);
   return { year: sim.year, owners, soc, trade };
@@ -155,6 +155,11 @@ function drawMap() {
       if (o < 0) continue;
       if (state.mode === 'political') ctx.fillStyle = socColor(o, 0.58);
       else if (state.mode === 'trade') ctx.fillStyle = socColor(o, 0.28);
+      else if (state.mode === 'government') {
+        // Colour by form of government; faded when its legitimacy is low
+        const g = soc.get(o);
+        ctx.fillStyle = `rgba(${ORDERS[g.order].colour.join(',')}, ${0.35 + 0.45 * g.legitimacy})`;
+      }
       else {
         const f = soc.get(o)?.faithId;
         ctx.fillStyle = f ? faithColor(f, 0.6) : 'rgba(110, 100, 90, 0.35)';
@@ -302,6 +307,12 @@ function renderLegend() {
     for (const s of snapAt(state.t).soc.values()) counts.set(s.faithId || 0, (counts.get(s.faithId || 0) || 0) + s.pop);
     el.innerHTML = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([f, pop]) =>
       `<span><i style="background:${f ? faithColor(f) : 'rgba(110,100,90,0.5)'}"></i>${f ? esc(faith(f).name) : 'Ancestral beliefs'} (${fmt(pop)})</span>`).join('');
+  } else if (state.mode === 'government') {
+    const counts = {};
+    for (const s of snapAt(state.t).soc.values()) counts[s.order] = (counts[s.order] || 0) + 1;
+    el.innerHTML = Object.entries(ORDERS).filter(([k]) => counts[k]).map(([k, o]) =>
+      `<span><i style="background:rgb(${o.colour.join(',')})"></i>${o.label} (${counts[k]})</span>`).join('') +
+      '<span>Faded colour = low legitimacy.</span>';
   } else if (state.mode === 'trade') {
     const t = snapAt(state.t).trade;
     el.innerHTML = `<span><i style="background:rgba(40,30,20,0.75)"></i>Land trade (${t.filter(x => !x.at(2)).length})</span>` +
@@ -385,9 +396,10 @@ function showSociety(id) {
       <dt>Population</dt><dd>${fmt(now.pop)}</dd>
       <dt>Land</dt><dd>${now.cells} cells · ${now.lifestyle}</dd>
       <dt>Happiness</dt><dd>${Math.round(now.happiness * 100)}%</dd>
+      <dt>Government</dt><dd>${ORDERS[now.order].label} since ${now.orderSince} · legitimacy ${Math.round(now.legitimacy * 100)}%</dd>
       <dt>Faith</dt><dd>${faithName(now.faithId)}</dd>
       <dt>Trade partners</dt><dd>${now.tradePartners}</dd>
-      ${ruler ? `<dt>Ruler</dt><dd>${linkPer(ruler.id)}</dd>` : ''}
+      ${ruler ? `<dt>${esc(rulerTitle(now.order, ruler.sex).replace(/^./, c => c.toUpperCase()))}</dt><dd>${linkPer(ruler.id)}</dd>` : ''}
     </dl>`;
   }
 
@@ -396,7 +408,7 @@ function showSociety(id) {
   const traits = Object.entries(s.traits).map(([k, v]) =>
     `<span>${k}</span><span class="bar"><i style="width:${Math.round(v * 100)}%"></i></span>`).join('');
   const people = sim.individuals.filter(p => p.societyId === id && p.role !== 'martyr' && (p.tally.won || p.tally.discoveries ||
-    ['prophet', 'trendsetter', 'rebel', 'chief'].includes(p.role) || (p.role === 'ruler' && (p.died ?? sim.year) - p.roleSince >= 5)))
+    ['prophet', 'trendsetter', 'rebel', 'chief', 'statesman'].includes(p.role) || (p.role === 'ruler' && (p.died ?? sim.year) - p.roleSince >= 5)))
     .sort((a, b) => a.born - b.born);
   const events = sim.chronicle.events.filter(e => e.actors.includes(id) && e.importance >= 2);
 

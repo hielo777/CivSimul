@@ -13,7 +13,7 @@ npm run view      # then open http://localhost:8080/viewer/
 ```
 
 The simulation runs in the page. Choose a seed and a length, then explore:
-- **Map modes:** political, faiths and terrain. Hover a cell for details; click a society to follow it.
+- **Map modes:** political, faiths, trade, government and terrain. Hover a cell for details; click a society to follow it.
 - **Timeline:** scrub through history, or press ▶ or the space bar to play it. The arrow keys step 5 years.
 - **Chronicle:** shows major events by default (marked ◆), or notable ones, or everything. Tick "Only …" to follow the selected society.
 - **Details:** pages for societies, people and events. An event's page shows why it happened (its chain of causes) and what it led to.
@@ -60,6 +60,8 @@ The same seed always gives the same history.
 | `src/unrest.js` | Happiness, secession, dissolution |
 | `src/conflict.js` | Contact, war, conquest |
 | `src/individuals.js` | Notable people, dynasties, faiths |
+| `src/orderTypes.js` | Forms of government and their effects (pure data) |
+| `src/orders.js` | Legitimacy, and how governments change |
 | `src/importance.js` | Scores events as major / notable / minor |
 | `src/sim.js` | Simulation state and the yearly loop |
 | `index.js` | Re-exports everything, for a UI or experiments |
@@ -109,11 +111,27 @@ Skills spread in three ways: discovery (more likely with a living inventor, curi
 
 **Travel.** People walk over land, so a strait stops them. Boats cross up to 2 ocean cells, which is enough for narrow straits; sailing crosses up to 7, which reaches islands and other continents. Seafaring societies under pressure send colonists overseas.
 
+## Governments (`src/orderTypes.js`, `src/orders.js`)
+
+Every society has a form of government, its **order**:
+
+| Order | How it arises | Character |
+|---|---|---|
+| Band | Nomads | — |
+| Chiefdom | Settling down | Small; strains when large |
+| Monarchy | A chiefdom grows to 400+ people and gets its first ruler | The baseline |
+| Empire | A ruler of 20+ cells who has conquered during the reign proclaims it | More warlike and stronger; holds more land; ages fast |
+| Theocracy | A living prophet of the society's own faith takes power from a weak government | Fewer wars but more holy wars; happier; fewer discoveries; calm successions |
+| Republic | A literate, mercantile, egalitarian people overthrows a discredited ruler, often led by a rebel | Fewer wars; more discoveries and trade; no successions |
+| Military rule | A victorious general's coup, or a strongman ending a failing republic | Much more warlike and stronger; unhappy; becomes a monarchy when the general's heir succeeds |
+
+Each order has a **legitimacy** (0–1). It starts high, wears away with age, falls with famine, defeat, unhappiness and succession crises, and rises with victories, prosperity, charismatic rulers and each new reign. Young, legitimate orders are confident and expansive; discredited ones invite unrest, secession, revolution and coups. Exact effects are in the `ORDERS` table.
+
 ## The yearly loop (`src/sim.js`)
 
 1. Land recovers; disasters roll.
 2. For each society: capacity and pressure, births and deaths, famine, discovery, loss of skills, settling, migration, expansion or splitting, happiness and unrest.
 3. Trade between neighbours, by land and by sea.
-4. Notable individuals: ageing and death, succession, new prophets, trendsetters and rebels, spread of faiths.
+4. Notable individuals: ageing and death, succession, new prophets, trendsetters and rebels, spread of faiths. Then governments: legitimacy drifts, and orders may change.
 5. Contact and war between neighbours. Wars start from grudges, real hunger, ambition, martial culture and faith, held back by kinship, trust, war weariness and a 10–25-year truce after each war.
 6. Relations fade: kinship over generations, grudges over decades.

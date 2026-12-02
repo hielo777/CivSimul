@@ -60,15 +60,26 @@ export const NARRATE = {
 
   // --- Notable individuals
   dynasty_founded:   (e, n, x) => `${x.p(e.people[0])} becomes the first ruler of the ${n(e.actors[0])}, founding the ${e.data.house}.`,
-  ruler_death:       (e, n, x) => `${x.p(e.people[0])}, ruler of the ${n(e.actors[0])}, ` +
+  ruler_death:       (e, n, x) => `${x.p(e.people[0])}, ${e.data.title || 'ruler'} of the ${n(e.actors[0])}, ` +
                                   (e.data.cause === 'battle' ? 'falls in battle' : 'dies') + ` after a ${e.data.reign}-year reign.`,
   succession_crisis: (e, n, x) => e.data.outcome === 'usurped'
     ? `${e.data.heir ? `Brushing aside the heir ${x.p(e.data.heir)}, ` : `With no heir to follow ${x.p(e.data.dead)}, `}` +
       `${x.p(e.data.claimant)} seizes power over the ${n(e.actors[0])} and founds the ${e.data.house}.`
     : `The death of ${x.p(e.data.dead)} divides the ${n(e.actors[0])}: ${x.p(e.data.heir)} takes the throne, ` +
       `but ${x.p(e.data.claimant)} refuses to yield.`,
-  usurpation:        (e, n, x) => `${x.p(e.data.general)}, victor of ${e.data.won} wars, overthrows ${x.p(e.data.ruler)} ` +
-                                  `and takes the throne of the ${n(e.actors[0])}, founding the ${e.data.house}.`,
+  usurpation:        (e, n, x) => `${x.p(e.data.general)}, victor of ${e.data.won} wars, overthrows ` +
+                                  (e.data.ruler ? x.p(e.data.ruler) : `the ${e.data.from || 'government'}`) +
+                                  ` and rules the ${n(e.actors[0])} by force, founding the ${e.data.house}.`,
+  new_order:         (e, n, x) => {
+    const s = n(e.actors[0]), lead = x.p(e.data.leader), dep = e.data.deposed ? x.p(e.data.deposed) : null;
+    switch (e.data.to) {
+      case 'empire':    return `${lead} proclaims the ${s} an empire.`;
+      case 'theocracy': return `The prophet ${lead} takes power${dep ? `, deposing ${dep}` : ''}: the ${s} become a theocracy.`;
+      case 'republic':  return `${lead} leads a revolution${dep ? ` against ${dep}` : ''}: the ${s} become a republic.`;
+      case 'military':  return `General ${lead} ends the ${e.data.from} of the ${s} and rules by force.`;
+      default:          return `${lead} ends the ${e.data.from} of the ${s} and restores rule by a single sovereign.`;
+    }
+  },
   faith_founded:     (e, n, x) => `The prophet ${x.p(e.people[0])} founds ${x.f(e.data.faithId)} among the ${n(e.actors[0])}` +
                                   (e.data.replaces ? `, replacing ${x.f(e.data.replaces)}.` : '.'),
   prophet_death:     (e, n, x) => `The prophet ${x.p(e.people[0])} dies; ${x.f(e.data.faithId)} is followed by ` +

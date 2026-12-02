@@ -1,4 +1,5 @@
 /** Societies: creation, names, carrying capacity, land use, demography, discovery eligibility */
+import { newOrder, orderOf } from './orderTypes.js';
 import { AGE_BANDS, AGE_BAND_YEARS, BASE_MORTALITY, FERTILE_BANDS } from './config.js';
 import { BIOMES, neighbors } from './world.js';
 import { TECH } from './tech.js';
@@ -92,6 +93,7 @@ export function createSociety({ id, name = null, year, cellId, population = 60, 
     language,
     extinct: false,
     rulerId: null,       // current ruler (an Individual id), settled societies only
+    order: newOrder('band', year, 0.8), // form of government; see orderTypes.js
     lastDynastyId: null,
     faithId: null,       // null = ancestral folk beliefs
     endedYear: null,
@@ -142,7 +144,7 @@ export function cellCapacity(cell, society) {
 /** Extra carrying capacity from trade (food security, specialisation). Needs pottery to store and ship goods. */
 export function tradeBonus(s) {
   if (!s.knowledge.pottery || !s.stats.tradePartners) return 0;
-  return Math.min(0.12, 0.03 * s.stats.tradePartners * (0.5 + s.traits.mercantile));
+  return Math.min(0.12, 0.03 * s.stats.tradePartners * (0.5 + s.traits.mercantile)) * orderOf(s).trade;
 }
 
 export function updateCapacity(society, world) {
