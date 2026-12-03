@@ -77,7 +77,8 @@ function snapshot(sim) {
     soc.set(s.id, { pop: Math.round(totalPopulation(s)), cells: s.territory.length, capital: s.capital,
       faithId: s.faithId, rulerId: s.rulerId, happiness: s.happiness, lifestyle: s.lifestyle,
       tradePartners: s.stats.tradePartners || 0, order: s.order.type, orderSince: s.order.since, legitimacy: s.order.legitimacy,
-      sick: s.epidemic ? s.epidemic.id : 0, load: s.health.load, immunity: s.health.immunity });
+      sick: s.epidemic ? s.epidemic.id : 0, load: s.health.load, immunity: s.health.immunity,
+      pressure: s.stats.pressure, stores: s.stats.stores || 0, granaries: s.lifestyle === 'settled' && !!s.knowledge.pottery });
   }
   const trade = (sim.trade || []).map(t => [t.a, t.b, t.bySea]);
   const alliances = (sim.alliances || []).filter(x => x.ended === null).map(x => [x.a, x.b, x.againstId]);
@@ -446,6 +447,8 @@ function showSociety(id) {
       <dt>Population</dt><dd>${fmt(now.pop)}</dd>
       <dt>Land</dt><dd>${now.cells} cells · ${now.lifestyle}</dd>
       <dt>Happiness</dt><dd>${Math.round(now.happiness * 100)}%</dd>
+      <dt>Food</dt><dd>land ${Math.round(now.pressure * 100)}% full · ${now.granaries
+        ? `granaries hold ${(now.stores / Math.max(now.pop, 1)).toFixed(1)} years' food` : 'no granaries'}</dd>
       <dt>Government</dt><dd>${ORDERS[now.order].label} since ${now.orderSince} · legitimacy ${Math.round(now.legitimacy * 100)}%</dd>
       <dt>Faith</dt><dd>${faithName(now.faithId)}</dd>
       <dt>Trade partners</dt><dd>${now.tradePartners}</dd>

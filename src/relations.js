@@ -61,6 +61,10 @@ export function killFraction(s, frac, bandFilter = () => true, sexes = ['female'
 
 /** Move a fraction of `from`'s people (all ages) into `to`. Returns how many. */
 export function movePeople(from, to, frac) {
+  // People carry their share of the stored grain with them
+  const grain = (from.stats.stores || 0) * Math.min(1, frac);
+  from.stats.stores = (from.stats.stores || 0) - grain;
+  to.stats.stores = (to.stats.stores || 0) + grain;
   let n = 0;
   for (const sex of ['female', 'male']) {
     for (let i = 0; i < AGE_BANDS; i++) {
@@ -135,6 +139,9 @@ export function spawnChild(sim, parent, { cellId, frac, weight = () => 1, relati
   let weighted = 0;
   for (let i = 0; i < AGE_BANDS; i++) weighted += (parent.cohorts.female[i] + parent.cohorts.male[i]) * weight(i);
   const avgWeight = weighted / pop;
+  const grain = (parent.stats.stores || 0) * Math.min(0.9, frac);   // a share of the granaries goes too
+  parent.stats.stores = (parent.stats.stores || 0) - grain;
+  child.stats.stores = grain;
   for (const sex of ['female', 'male']) {
     for (let i = 0; i < AGE_BANDS; i++) {
       const k = parent.cohorts[sex][i] * Math.min(0.9, (frac * weight(i)) / avgWeight);

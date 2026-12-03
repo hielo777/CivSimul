@@ -112,7 +112,8 @@ export function createSociety({ id, name = null, year, cellId, population = 60, 
     knowledge: { foraging: { acquired: year, source: 'innate', fromId: null, retention: 1, suppressed: false } },
     // shock: recent losses (famine, war, disaster) that weigh on happiness; fades each year
     // weariness: exhaustion from recent wars (0–0.9), lowers the appetite for new ones
-    stats: { capacity: 0, pressure: 0, yearsUnderPressure: 0, shock: 0, weariness: 0 },
+    // stores: food put by in granaries (person-years); hunger: pressure after drawing on stores
+    stats: { capacity: 0, pressure: 0, yearsUnderPressure: 0, shock: 0, weariness: 0, stores: 0, hunger: 0 },
     // Lightweight per-society memory; grudges, sacred places etc. will live here later
     memory: { abandoned: {} }, // cellId -> year left
   };
@@ -154,7 +155,8 @@ export function updateCapacity(society, world) {
   const cap = land * (1 + tradeBonus(society));
   society.stats.capacity = cap;
   society.stats.pressure = totalPopulation(society) / Math.max(cap, 1);
-  society.stats.yearsUnderPressure = society.stats.pressure > 1 ? society.stats.yearsUnderPressure + 1 : 0;
+  // People feel crowded — and start to look for new land — before they actually go hungry
+  society.stats.yearsUnderPressure = society.stats.pressure > 0.95 ? society.stats.yearsUnderPressure + 1 : 0;
 }
 
 /** Overuse wears out the land. This is a source of slow, delayed crises. */
@@ -197,11 +199,44 @@ export function rangeCapacity(cell, society, world) {
   return range.reduce((sum, c) => sum + cellCapacity(c, society), 0);
 }
 
+/**
+ * Granaries. Settled societies with pottery put by part of each good harvest and draw on it in bad
+ * years. Stores are counted in person-years of food. Writing (records, administration) and a
+ * legitimate government keep larger stores; spoilage and pests take a share every year; a lost war
+ * plunders them (conflict.js).
+ * Sets stats.hunger: how hungry people really are once the stores have been used (1 = just fed).
+ */
+export function updateStores(s) {
+  const st = s.stats;
+  const pop = totalPopulation(s), cap = Math.max(st.capacity, 1);
+  st.granariesEmptied = false;
+  if (s.lifestyle !== 'settled' || !s.knowledge.pottery) { st.stores = 0; st.hunger = st.pressure; return; }
+  const admin = (s.knowledge.writing ? 1.6 : 1) * (0.5 + (s.order?.legitimacy ?? 0.5));
+  st.stores = (st.stores || 0) * 0.93; // spoilage and pests
+  // A small levy goes into the granaries every year — even in lean years, when people tighten
+  // their belts a little rather than touch the stores. Half of any real surplus is put by as well.
+  const levy = Math.min(Math.max(0, pop * 0.6 * admin - st.stores), cap * 0.04 * admin);
+  const available = cap - levy;
+  st.stores += levy;
+  if (pop <= available) {
+    st.stores = Math.min(pop * 0.6 * admin, st.stores + (available - pop) * 0.5 * admin);
+    st.hunger = pop / cap;
+  } else if (pop <= available * 1.04) {
+    st.hunger = pop / available; // a little hungry, granaries untouched
+  } else {
+    const draw = Math.min(st.stores, pop - available * 1.04);
+    st.granariesEmptied = st.stores > 1 && draw >= st.stores - 1; // they ran out this year
+    st.stores -= draw;
+    st.hunger = (pop - draw) / available;
+  }
+}
+
 export function demographyYear(society) {
   const { female, male } = society.cohorts;
-  const p = society.stats.pressure;
-  // Extra death rate from famine; pottery (food storage) softens it
-  const hunger = (p > 1 ? Math.min(1, (p - 1) * 0.6) : 0) * (society.knowledge.pottery ? 0.65 : 1);
+  const p = society.stats.pressure;               // how full the land is
+  const fed = society.stats.hunger ?? p;          // how hungry people are after drawing on stores
+  // Extra death rate from famine
+  const hunger = fed > 1 ? Math.min(1, (fed - 1) * 0.6) : 0;
   let deaths = 0;
   for (let i = 0; i < AGE_BANDS; i++) {
     // Children and the elderly suffer most during a famine
@@ -212,7 +247,9 @@ export function demographyYear(society) {
     male[i] *= 1 - rate;
   }
   const mothers = FERTILE_BANDS.reduce((a, i) => a + female[i], 0);
-  const births = mothers * 0.2 * (p > 1 ? 1 / p : 1);
+  // Families have fewer children as the land fills up — well before famine — and fewer still when hungry
+  const crowding = p < 0.85 ? 1 : Math.max(0.35, 1 - (p - 0.85) * 2.2);
+  const births = mothers * 0.2 * crowding * (fed > 1 ? 1 / fed : 1);
   // Ageing: move 1/5 of each band up one band (oldest band accumulates)
   for (const arr of [female, male]) {
     for (let i = AGE_BANDS - 1; i > 0; i--) {

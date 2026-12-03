@@ -757,7 +757,7 @@ const TECH = {
   },
   pottery: {
     name: 'Pottery', prereqs: ['foraging'], minPop: 60, discovery: 0.01,
-    about: 'Storage: famines kill 35 % fewer, and goods to trade (needed for the trade food bonus).',
+    about: 'Storage: settled peoples fill granaries in good years and draw on them in bad ones; goods to trade (needed for the trade food bonus).',
   },
   agriculture: {
     name: 'Agriculture', prereqs: ['foraging'], minPop: 80, discovery: 0.006,
@@ -798,7 +798,7 @@ const TECH = {
   },
   writing: {
     name: 'Writing', prereqs: ['pottery', 'agriculture'], minPop: 2000, discovery: 0.002,
-    about: 'Records and administration: large states hold together better, skills are forgotten half as fast, discoveries come 25 % faster.',
+    about: 'Records and administration: large states hold together better, granaries hold 60 % more, skills are forgotten half as fast, discoveries come 25 % faster.',
     side: { chronicles: 1 },
   },
 };
@@ -932,7 +932,8 @@ function createSociety({ id, name = null, year, cellId, population = 60, parentI
     knowledge: { foraging: { acquired: year, source: 'innate', fromId: null, retention: 1, suppressed: false } },
     // shock: recent losses (famine, war, disaster) that weigh on happiness; fades each year
     // weariness: exhaustion from recent wars (0–0.9), lowers the appetite for new ones
-    stats: { capacity: 0, pressure: 0, yearsUnderPressure: 0, shock: 0, weariness: 0 },
+    // stores: food put by in granaries (person-years); hunger: pressure after drawing on stores
+    stats: { capacity: 0, pressure: 0, yearsUnderPressure: 0, shock: 0, weariness: 0, stores: 0, hunger: 0 },
     // Lightweight per-society memory; grudges, sacred places etc. will live here later
     memory: { abandoned: {} }, // cellId -> year left
   };
@@ -974,7 +975,8 @@ function updateCapacity(society, world) {
   const cap = land * (1 + tradeBonus(society));
   society.stats.capacity = cap;
   society.stats.pressure = totalPopulation(society) / Math.max(cap, 1);
-  society.stats.yearsUnderPressure = society.stats.pressure > 1 ? society.stats.yearsUnderPressure + 1 : 0;
+  // People feel crowded — and start to look for new land — before they actually go hungry
+  society.stats.yearsUnderPressure = society.stats.pressure > 0.95 ? society.stats.yearsUnderPressure + 1 : 0;
 }
 
 /** Overuse wears out the land. This is a source of slow, delayed crises. */
@@ -1017,11 +1019,44 @@ function rangeCapacity(cell, society, world) {
   return range.reduce((sum, c) => sum + cellCapacity(c, society), 0);
 }
 
+/**
+ * Granaries. Settled societies with pottery put by part of each good harvest and draw on it in bad
+ * years. Stores are counted in person-years of food. Writing (records, administration) and a
+ * legitimate government keep larger stores; spoilage and pests take a share every year; a lost war
+ * plunders them (conflict.js).
+ * Sets stats.hunger: how hungry people really are once the stores have been used (1 = just fed).
+ */
+function updateStores(s) {
+  const st = s.stats;
+  const pop = totalPopulation(s), cap = Math.max(st.capacity, 1);
+  st.granariesEmptied = false;
+  if (s.lifestyle !== 'settled' || !s.knowledge.pottery) { st.stores = 0; st.hunger = st.pressure; return; }
+  const admin = (s.knowledge.writing ? 1.6 : 1) * (0.5 + (s.order?.legitimacy ?? 0.5));
+  st.stores = (st.stores || 0) * 0.93; // spoilage and pests
+  // A small levy goes into the granaries every year — even in lean years, when people tighten
+  // their belts a little rather than touch the stores. Half of any real surplus is put by as well.
+  const levy = Math.min(Math.max(0, pop * 0.6 * admin - st.stores), cap * 0.04 * admin);
+  const available = cap - levy;
+  st.stores += levy;
+  if (pop <= available) {
+    st.stores = Math.min(pop * 0.6 * admin, st.stores + (available - pop) * 0.5 * admin);
+    st.hunger = pop / cap;
+  } else if (pop <= available * 1.04) {
+    st.hunger = pop / available; // a little hungry, granaries untouched
+  } else {
+    const draw = Math.min(st.stores, pop - available * 1.04);
+    st.granariesEmptied = st.stores > 1 && draw >= st.stores - 1; // they ran out this year
+    st.stores -= draw;
+    st.hunger = (pop - draw) / available;
+  }
+}
+
 function demographyYear(society) {
   const { female, male } = society.cohorts;
-  const p = society.stats.pressure;
-  // Extra death rate from famine; pottery (food storage) softens it
-  const hunger = (p > 1 ? Math.min(1, (p - 1) * 0.6) : 0) * (society.knowledge.pottery ? 0.65 : 1);
+  const p = society.stats.pressure;               // how full the land is
+  const fed = society.stats.hunger ?? p;          // how hungry people are after drawing on stores
+  // Extra death rate from famine
+  const hunger = fed > 1 ? Math.min(1, (fed - 1) * 0.6) : 0;
   let deaths = 0;
   for (let i = 0; i < AGE_BANDS; i++) {
     // Children and the elderly suffer most during a famine
@@ -1032,7 +1067,9 @@ function demographyYear(society) {
     male[i] *= 1 - rate;
   }
   const mothers = FERTILE_BANDS.reduce((a, i) => a + female[i], 0);
-  const births = mothers * 0.2 * (p > 1 ? 1 / p : 1);
+  // Families have fewer children as the land fills up — well before famine — and fewer still when hungry
+  const crowding = p < 0.85 ? 1 : Math.max(0.35, 1 - (p - 0.85) * 2.2);
+  const births = mothers * 0.2 * crowding * (fed > 1 ? 1 / fed : 1);
   // Ageing: move 1/5 of each band up one band (oldest band accumulates)
   for (const arr of [female, male]) {
     for (let i = AGE_BANDS - 1; i > 0; i--) {
@@ -1079,7 +1116,7 @@ function militaryStrength(s) {
   return fighters * (0.6 + s.traits.martial) * tech * (0.5 + s.happiness) * (s.stats.commander || 1) * orderOf(s).military;
 }
 
-return { canDiscover, SYLLABLES, createLanguage, deriveLanguage, makeName, createSociety, totalPopulation, territoryCells, cellCapacity, tradeBonus, updateCapacity, updateLand, recoverLand, setNomadRange, rangeCapacity, demographyYear, militaryStrength };
+return { canDiscover, SYLLABLES, createLanguage, deriveLanguage, makeName, createSociety, totalPopulation, territoryCells, cellCapacity, tradeBonus, updateCapacity, updateLand, recoverLand, setNomadRange, rangeCapacity, updateStores, demographyYear, militaryStrength };
 })();
 
 // ---- src/util.js
@@ -1164,6 +1201,10 @@ function killFraction(s, frac, bandFilter = () => true, sexes = ['female', 'male
 
 /** Move a fraction of `from`'s people (all ages) into `to`. Returns how many. */
 function movePeople(from, to, frac) {
+  // People carry their share of the stored grain with them
+  const grain = (from.stats.stores || 0) * Math.min(1, frac);
+  from.stats.stores = (from.stats.stores || 0) - grain;
+  to.stats.stores = (to.stats.stores || 0) + grain;
   let n = 0;
   for (const sex of ['female', 'male']) {
     for (let i = 0; i < AGE_BANDS; i++) {
@@ -1238,6 +1279,9 @@ function spawnChild(sim, parent, { cellId, frac, weight = () => 1, relation }) {
   let weighted = 0;
   for (let i = 0; i < AGE_BANDS; i++) weighted += (parent.cohorts.female[i] + parent.cohorts.male[i]) * weight(i);
   const avgWeight = weighted / pop;
+  const grain = (parent.stats.stores || 0) * Math.min(0.9, frac);   // a share of the granaries goes too
+  parent.stats.stores = (parent.stats.stores || 0) - grain;
+  child.stats.stores = grain;
   for (const sex of ['female', 'male']) {
     for (let i = 0; i < AGE_BANDS; i++) {
       const k = parent.cohorts[sex][i] * Math.min(0.9, (frac * weight(i)) / avgWeight);
@@ -1974,10 +2018,10 @@ function conflictPhase(sim) {
       // An attacker must reckon with the target's allies, who may come to its aid
       const backing = alliesOf(sim, d).filter(x => x.id !== a.id).reduce((sum, x) => sum + 0.6 * militaryStrength(x), 0);
       const grudge = grievanceOf(rel, a.id);
-      // Land hunger means real hunger: well above carrying capacity, not just living at it
-      const hungry = Math.max(0, a.stats.pressure - 1.1);
+      // Land hunger: a crowded people covets its neighbours' land (growing stronger as it nears starvation)
+      const hungry = Math.max(0, a.stats.pressure - 0.92);
       let p = 0.0005 + a.traits.martial * 0.004 + grudge * 0.02 +
-              Math.min(0.01, hungry * 0.05) + (a.happiness < 0.4 ? 0.004 : 0);
+              Math.min(0.012, hungry * 0.1) + (a.happiness < 0.4 ? 0.004 : 0);
       // War weariness: a people exhausted by recent wars has little appetite for another
       p *= 1 - (a.stats.weariness || 0);
       // Rulers tilt the odds: ambitious and cruel ones start more wars
@@ -2067,6 +2111,7 @@ function wageWar(sim, a, d, A, D, causes) {
   adjustLegitimacy(w, 0.03); // victory lends a government prestige; defeat costs it
   adjustLegitimacy(l, -0.05);
   l.stats.weariness = Math.min(0.9, (l.stats.weariness || 0) + 0.3);
+  l.stats.stores = (l.stats.stores || 0) * 0.6; // the victors plunder the granaries
 
   leaders[w.id].forEach(x => x.tally.won++);
   w.traits.martial = Math.min(1, w.traits.martial + 0.01); // victory breeds a martial culture (it fades in peace, see sim.js)
@@ -2687,7 +2732,8 @@ const { createIndividual, enthrone, livingWith } = __src_individuals_js;
 
 /** @param {number} mood  extra from leadership and faith (individuals.leadershipMood) */
 function updateHappiness(s, mood = 0) {
-  const hunger = Math.max(0, s.stats.pressure - 1) * 1.5;
+  // Real hunger (after granaries) hurts most; a full land with no room for the young breeds resentment too
+  const hunger = Math.max(0, (s.stats.hunger ?? s.stats.pressure) - 1) * 1.5 + Math.max(0, s.stats.pressure - 0.87) * 1.45;
   // Large states are harder to hold together: a slow pull, not a cliff
   // Writing (records, administration) lets a state hold twice as much land before it strains
   const admin = s.knowledge.writing ? 0.5 : 1;
@@ -2716,7 +2762,8 @@ function handleUnrest(sim, s) {
   if (rebel) causes.push({ kind: 'condition', key: 'rebellion' });
   if (L < 0.3) causes.push({ kind: 'condition', key: 'low_legitimacy', value: +L.toFixed(2) });
   const people = rebel ? [rebel.id] : [];
-  if (s.stats.pressure > 1) causes.push({ kind: 'condition', key: 'hunger' });
+  if ((s.stats.hunger ?? s.stats.pressure) > 1) causes.push({ kind: 'condition', key: 'hunger' });
+  else if (s.stats.pressure > 0.95) causes.push({ kind: 'condition', key: 'land_shortage' });
   if (s.lifestyle === 'settled' && s.territory.length > 8) causes.push({ kind: 'condition', key: 'overextension' });
   causes.push(...recentTroubles(sim, s));
 
@@ -3217,7 +3264,7 @@ const { reachable } = __src_travel_js;
 const { mulberry32 } = __src_config_js;
 const { BIOMES, createWorld, dist } = __src_world_js;
 const { TECH } = __src_tech_js;
-const { canDiscover, cellCapacity, createSociety, demographyYear, rangeCapacity, recoverLand, setNomadRange, territoryCells, totalPopulation, updateCapacity, updateLand } = __src_society_js;
+const { canDiscover, cellCapacity, createSociety, demographyYear, rangeCapacity, recoverLand, setNomadRange, territoryCells, totalPopulation, updateCapacity, updateLand, updateStores } = __src_society_js;
 const { Chronicle } = __src_chronicle_js;
 const { checkExtinction, isAncestorOrSelf } = __src_relations_js;
 const { tryExpand, trySplit } = __src_growth_js;
@@ -3237,12 +3284,13 @@ function step(sim, years) {
     for (const s of sim.societies.filter(x => !x.extinct)) {
       if (s.extinct) continue; // may have ended earlier this year
       updateCapacity(s, world);
+      updateStores(s);
       const before = totalPopulation(s);
       const { deaths } = demographyYear(s);
       updateLand(s, world);
 
       // --- Famine: deaths clearly above normal. An ongoing famine extends its existing event.
-      if (s.stats.pressure > 1.05 && deaths > before * 0.06) {
+      if (s.stats.hunger > 1.05 && deaths > before * 0.06) {
         s.stats.shock += Math.min(0.3, deaths / before);
         const last = chronicle.lastOf('famine', s.id);
         const ongoing = last && last.data.until >= sim.year - 2 ? last : null;
@@ -3258,6 +3306,7 @@ function step(sim, years) {
           chronicle.record({
             year: sim.year, type: 'famine', actors: [s.id], cells: [s.capital],
             causes: [{ kind: 'condition', key: 'overpopulation', value: +s.stats.pressure.toFixed(2) },
+                     ...(s.knowledge.pottery && s.lifestyle === 'settled' ? [{ kind: 'condition', key: 'empty_granaries' }] : []),
                      ...(soilBad ? [{ kind: 'condition', key: 'soil_depletion' }] : []),
                      ...(droughtEv ? [{ kind: 'event', key: 'drought', eventId: droughtEv.id }] : [])],
             data: { deaths: Math.round(deaths), until: sim.year },
@@ -3353,7 +3402,7 @@ function step(sim, years) {
       // --- Growth: settled societies claim land next door; when they can't (or for nomads),
       // lasting pressure makes a group leave. Nomad bands also split when they get too big.
       let grew = false;
-      if (s.lifestyle === 'settled' && s.stats.pressure > 0.85 && rng() < 0.25) grew = tryExpand(sim, s);
+      if (s.lifestyle === 'settled' && s.stats.pressure > 0.8 && rng() < 0.25) grew = tryExpand(sim, s);
       if (!grew && s.stats.yearsUnderPressure >= patience + 5 && rng() < 0.12) {
         trySplit(sim, s, 'overpopulation');
       } else if (s.lifestyle === 'nomadic' && totalPopulation(s) > 500 && rng() < 0.02) {
@@ -3526,7 +3575,8 @@ function snapshot(sim) {
     soc.set(s.id, { pop: Math.round(totalPopulation(s)), cells: s.territory.length, capital: s.capital,
       faithId: s.faithId, rulerId: s.rulerId, happiness: s.happiness, lifestyle: s.lifestyle,
       tradePartners: s.stats.tradePartners || 0, order: s.order.type, orderSince: s.order.since, legitimacy: s.order.legitimacy,
-      sick: s.epidemic ? s.epidemic.id : 0, load: s.health.load, immunity: s.health.immunity });
+      sick: s.epidemic ? s.epidemic.id : 0, load: s.health.load, immunity: s.health.immunity,
+      pressure: s.stats.pressure, stores: s.stats.stores || 0, granaries: s.lifestyle === 'settled' && !!s.knowledge.pottery });
   }
   const trade = (sim.trade || []).map(t => [t.a, t.b, t.bySea]);
   const alliances = (sim.alliances || []).filter(x => x.ended === null).map(x => [x.a, x.b, x.againstId]);
@@ -3895,6 +3945,8 @@ function showSociety(id) {
       <dt>Population</dt><dd>${fmt(now.pop)}</dd>
       <dt>Land</dt><dd>${now.cells} cells · ${now.lifestyle}</dd>
       <dt>Happiness</dt><dd>${Math.round(now.happiness * 100)}%</dd>
+      <dt>Food</dt><dd>land ${Math.round(now.pressure * 100)}% full · ${now.granaries
+        ? `granaries hold ${(now.stores / Math.max(now.pop, 1)).toFixed(1)} years' food` : 'no granaries'}</dd>
       <dt>Government</dt><dd>${ORDERS[now.order].label} since ${now.orderSince} · legitimacy ${Math.round(now.legitimacy * 100)}%</dd>
       <dt>Faith</dt><dd>${faithName(now.faithId)}</dd>
       <dt>Trade partners</dt><dd>${now.tradePartners}</dd>

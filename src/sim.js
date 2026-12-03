@@ -9,7 +9,7 @@ import { reachable } from './travel.js';
 import { mulberry32 } from './config.js';
 import { BIOMES, createWorld, dist } from './world.js';
 import { TECH } from './tech.js';
-import { canDiscover, cellCapacity, createSociety, demographyYear, rangeCapacity, recoverLand, setNomadRange, territoryCells, totalPopulation, updateCapacity, updateLand } from './society.js';
+import { canDiscover, cellCapacity, createSociety, demographyYear, rangeCapacity, recoverLand, setNomadRange, territoryCells, totalPopulation, updateCapacity, updateLand, updateStores } from './society.js';
 import { Chronicle } from './chronicle.js';
 import { checkExtinction, isAncestorOrSelf } from './relations.js';
 import { tryExpand, trySplit } from './growth.js';
@@ -29,12 +29,13 @@ export function step(sim, years) {
     for (const s of sim.societies.filter(x => !x.extinct)) {
       if (s.extinct) continue; // may have ended earlier this year
       updateCapacity(s, world);
+      updateStores(s);
       const before = totalPopulation(s);
       const { deaths } = demographyYear(s);
       updateLand(s, world);
 
       // --- Famine: deaths clearly above normal. An ongoing famine extends its existing event.
-      if (s.stats.pressure > 1.05 && deaths > before * 0.06) {
+      if (s.stats.hunger > 1.05 && deaths > before * 0.06) {
         s.stats.shock += Math.min(0.3, deaths / before);
         const last = chronicle.lastOf('famine', s.id);
         const ongoing = last && last.data.until >= sim.year - 2 ? last : null;
@@ -50,6 +51,7 @@ export function step(sim, years) {
           chronicle.record({
             year: sim.year, type: 'famine', actors: [s.id], cells: [s.capital],
             causes: [{ kind: 'condition', key: 'overpopulation', value: +s.stats.pressure.toFixed(2) },
+                     ...(s.knowledge.pottery && s.lifestyle === 'settled' ? [{ kind: 'condition', key: 'empty_granaries' }] : []),
                      ...(soilBad ? [{ kind: 'condition', key: 'soil_depletion' }] : []),
                      ...(droughtEv ? [{ kind: 'event', key: 'drought', eventId: droughtEv.id }] : [])],
             data: { deaths: Math.round(deaths), until: sim.year },
@@ -145,7 +147,7 @@ export function step(sim, years) {
       // --- Growth: settled societies claim land next door; when they can't (or for nomads),
       // lasting pressure makes a group leave. Nomad bands also split when they get too big.
       let grew = false;
-      if (s.lifestyle === 'settled' && s.stats.pressure > 0.85 && rng() < 0.25) grew = tryExpand(sim, s);
+      if (s.lifestyle === 'settled' && s.stats.pressure > 0.8 && rng() < 0.25) grew = tryExpand(sim, s);
       if (!grew && s.stats.yearsUnderPressure >= patience + 5 && rng() < 0.12) {
         trySplit(sim, s, 'overpopulation');
       } else if (s.lifestyle === 'nomadic' && totalPopulation(s) > 500 && rng() < 0.02) {

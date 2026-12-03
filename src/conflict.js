@@ -33,10 +33,10 @@ export function conflictPhase(sim) {
       // An attacker must reckon with the target's allies, who may come to its aid
       const backing = alliesOf(sim, d).filter(x => x.id !== a.id).reduce((sum, x) => sum + 0.6 * militaryStrength(x), 0);
       const grudge = grievanceOf(rel, a.id);
-      // Land hunger means real hunger: well above carrying capacity, not just living at it
-      const hungry = Math.max(0, a.stats.pressure - 1.1);
+      // Land hunger: a crowded people covets its neighbours' land (growing stronger as it nears starvation)
+      const hungry = Math.max(0, a.stats.pressure - 0.92);
       let p = 0.0005 + a.traits.martial * 0.004 + grudge * 0.02 +
-              Math.min(0.01, hungry * 0.05) + (a.happiness < 0.4 ? 0.004 : 0);
+              Math.min(0.012, hungry * 0.1) + (a.happiness < 0.4 ? 0.004 : 0);
       // War weariness: a people exhausted by recent wars has little appetite for another
       p *= 1 - (a.stats.weariness || 0);
       // Rulers tilt the odds: ambitious and cruel ones start more wars
@@ -126,6 +126,7 @@ export function wageWar(sim, a, d, A, D, causes) {
   adjustLegitimacy(w, 0.03); // victory lends a government prestige; defeat costs it
   adjustLegitimacy(l, -0.05);
   l.stats.weariness = Math.min(0.9, (l.stats.weariness || 0) + 0.3);
+  l.stats.stores = (l.stats.stores || 0) * 0.6; // the victors plunder the granaries
 
   leaders[w.id].forEach(x => x.tally.won++);
   w.traits.martial = Math.min(1, w.traits.martial + 0.01); // victory breeds a martial culture (it fades in peace, see sim.js)

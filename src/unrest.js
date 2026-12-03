@@ -9,7 +9,8 @@ import { createIndividual, enthrone, livingWith } from './individuals.js';
 
 /** @param {number} mood  extra from leadership and faith (individuals.leadershipMood) */
 export function updateHappiness(s, mood = 0) {
-  const hunger = Math.max(0, s.stats.pressure - 1) * 1.5;
+  // Real hunger (after granaries) hurts most; a full land with no room for the young breeds resentment too
+  const hunger = Math.max(0, (s.stats.hunger ?? s.stats.pressure) - 1) * 1.5 + Math.max(0, s.stats.pressure - 0.87) * 1.45;
   // Large states are harder to hold together: a slow pull, not a cliff
   // Writing (records, administration) lets a state hold twice as much land before it strains
   const admin = s.knowledge.writing ? 0.5 : 1;
@@ -38,7 +39,8 @@ export function handleUnrest(sim, s) {
   if (rebel) causes.push({ kind: 'condition', key: 'rebellion' });
   if (L < 0.3) causes.push({ kind: 'condition', key: 'low_legitimacy', value: +L.toFixed(2) });
   const people = rebel ? [rebel.id] : [];
-  if (s.stats.pressure > 1) causes.push({ kind: 'condition', key: 'hunger' });
+  if ((s.stats.hunger ?? s.stats.pressure) > 1) causes.push({ kind: 'condition', key: 'hunger' });
+  else if (s.stats.pressure > 0.95) causes.push({ kind: 'condition', key: 'land_shortage' });
   if (s.lifestyle === 'settled' && s.territory.length > 8) causes.push({ kind: 'condition', key: 'overextension' });
   causes.push(...recentTroubles(sim, s));
 

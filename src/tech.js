@@ -41,7 +41,7 @@ export const TECH = {
   },
   pottery: {
     name: 'Pottery', prereqs: ['foraging'], minPop: 60, discovery: 0.01,
-    about: 'Storage: famines kill 35 % fewer, and goods to trade (needed for the trade food bonus).',
+    about: 'Storage: settled peoples fill granaries in good years and draw on them in bad ones; goods to trade (needed for the trade food bonus).',
   },
   agriculture: {
     name: 'Agriculture', prereqs: ['foraging'], minPop: 80, discovery: 0.006,
@@ -82,7 +82,7 @@ export const TECH = {
   },
   writing: {
     name: 'Writing', prereqs: ['pottery', 'agriculture'], minPop: 2000, discovery: 0.002,
-    about: 'Records and administration: large states hold together better, skills are forgotten half as fast, discoveries come 25 % faster.',
+    about: 'Records and administration: large states hold together better, granaries hold 60 % more, skills are forgotten half as fast, discoveries come 25 % faster.',
     side: { chronicles: 1 },
   },
 };

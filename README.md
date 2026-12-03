@@ -101,18 +101,27 @@ Every skill has an effect. Skills that depend on a resource (copper, bronze, iro
 | Fishing | Foraging | Food from coasts and rivers. |
 | Boats | Fishing | More fish (×1.5), and short hops across water: 2 ocean cells. |
 | Sailing | Boats | Open-sea voyages (7 ocean cells): colonies overseas and trade by sea. |
-| Pottery | Foraging | Storage: famines kill 35 % fewer, and goods to trade (needed for the trade food bonus). |
+| Pottery | Foraging | Storage: settled peoples fill granaries in good years and draw on them in bad ones; goods to trade (needed for the trade food bonus). |
 | Agriculture | Foraging | Farming on fertile, watered land; lets nomads settle. |
 | Animal husbandry | Foraging | Herds on pasture land; mounts add 10 % military strength. |
 | Irrigation | Agriculture, Pottery | River farmland yields ×1.8. |
 | Copper working | Pottery | Metal tools (farm yields ×1.1) and weapons (+20 % strength). Copper can come through trade. |
 | Bronze working | Copper working | Bronze weapons (+40 % strength). Needs copper and rare tin, in own or trade partners' land. |
 | Iron working | Bronze working | Iron ploughs (farm yields ×1.15) and weapons (+30 % strength on top of bronze). Needs iron. |
-| Writing | Pottery, Agriculture | Records and administration: large states hold together better, skills are forgotten half as fast, discoveries come 25 % faster. |
+| Writing | Pottery, Agriculture | Records and administration: large states hold together better, granaries hold 60 % more, skills are forgotten half as fast, discoveries come 25 % faster. |
 
 Skills spread in three ways: discovery (more likely with a living inventor, curiosity, writing and a large population), inheritance when a society splits, and learning from trade partners or from conquered and absorbed peoples.
 
 **Travel.** People walk over land, so a strait stops them. Boats cross up to 2 ocean cells, which is enough for narrow straits; sailing crosses up to 7, which reaches islands and other continents. Seafaring societies under pressure send colonists overseas.
+
+## Food and population (`src/society.js`)
+
+Each society has a **capacity** (how many people its land feeds) and a **pressure** (people ÷ capacity).
+
+- **Births follow crowding.** Families have fewer children once the land is about 85 % full, and fewer still when hungry, so most peoples live near the limit of their land rather than far beyond it.
+- **Granaries.** Settled societies with pottery keep food stores, counted in years of food. Each year a small levy goes in, even in lean years, plus half of any real surplus. In a bad year (drought, lost land) they draw on the stores before anyone starves. Writing and a legitimate government let them keep more. Spoilage takes 7 % a year, a lost war plunders 40 %, and people who leave or are annexed take their share with them.
+- **Hunger** is pressure after the granaries have been used. It decides famine deaths and births. Pressure itself (a full land) still drives expansion, splitting, land-hungry wars and discontent at having no room for the young.
+- **Famines** now come mostly from shocks that outlast the stores, and from nomads, who keep none. When a storing people starves, the chronicle cites **empty granaries**.
 
 ## Governments (`src/orderTypes.js`, `src/orders.js`)
 
@@ -160,8 +169,8 @@ An old (60+ years), large (25+ cells) empire or kingdom whose legitimacy has fal
 ## The yearly loop (`src/sim.js`)
 
 1. Land recovers; disasters roll.
-2. For each society: capacity and pressure, births and deaths, famine, discovery, loss of skills, settling, migration, expansion or splitting, happiness and unrest.
+2. For each society: capacity and pressure, granaries, births and deaths, famine, discovery, loss of skills, settling, migration, expansion or splitting, happiness and unrest.
 3. Trade between neighbours, by land and by sea. Then epidemics: outbreaks, deaths, spread along borders and trade routes.
 4. Notable individuals: ageing and death, succession, new prophets, trendsetters and rebels, spread of faiths. Then governments: legitimacy drifts, great realms may collapse, and orders may change. Then peaceful unions (inherited crowns, federations, joining by consent). Then diplomacy: trust grows or fades, and alliances form and break.
-5. Contact and war between neighbours. Wars start from grudges, real hunger, ambition, martial culture and faith, held back by kinship, trust, war weariness and a 10–25-year truce after each war.
+5. Contact and war between neighbours. Wars start from grudges, land hunger (a crowded land), ambition, martial culture and faith, held back by kinship, trust, war weariness and a 10–25-year truce after each war.
 6. Relations fade: kinship over generations, grudges over decades.
