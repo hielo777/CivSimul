@@ -22,4 +22,5 @@ export * from './src/orders.js';
 export * from './src/disease.js';
 export * from './src/diplomacy.js';
 export * from './src/unions.js';
+export * from './src/perspective.js';
 export * from './src/sim.js';

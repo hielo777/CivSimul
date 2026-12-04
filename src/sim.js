@@ -76,6 +76,9 @@ export function step(sim, years) {
         }
       }
 
+      // From the first year with writing, a people keeps written records (see perspective.js)
+      if (s.knowledge.writing && s.memory.literateSince == null) s.memory.literateSince = sim.year;
+
       // --- Knowledge loss: too few people to keep a skill alive.
       // Loss only starts well below minPop, so normal fluctuations don't erase skills.
       // Skills lost in the same year are grouped into one event.

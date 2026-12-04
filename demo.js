@@ -3,6 +3,8 @@ import { byId, listNames } from './src/util.js';
 import { totalPopulation } from './src/society.js';
 import { describeCauses } from './src/chronicle.js';
 import { NARRATE } from './src/narrate.js';
+import { chronicleOf } from './src/perspective.js';
+import { annotateImportance } from './src/importance.js';
 import { createSim, step } from './src/sim.js';
 import { fullName, personById } from './src/individuals.js';
 
@@ -64,12 +66,23 @@ export function people(sim) {
   }
 }
 
-export function demo(seed = 7, years = 600, showTree = false) {
+export function demo(seed = 7, years = 600, showTree = false, as = null) {
   const sim = createSim(seed);
   for (let t = 0; t < years; t += 5) step(sim, 5); // cycles of 5 years
 
   const name = id => byId(sim, id).name;
   const x = { p: id => fullName(personById(sim, id)), f: id => sim.faiths[id - 1].name, e: (id, cap) => { const s = sim.epidemics[id - 1].name; return cap ? s[0].toUpperCase() + s.slice(1) : s; } };
+  if (as !== null) {
+    // The history as one society tells it (perspective.js)
+    const teller = sim.societies.find(s => s.name.toLowerCase() === String(as).toLowerCase() || s.id === +as);
+    if (!teller) return console.log(`No society called ${as}.`);
+    annotateImportance(sim.chronicle);
+    const all = chronicleOf(sim, teller, name, x);
+    const told = all.filter(t => t.event.importance >= 2);
+    console.log(`The chronicle of the ${teller.name}, as they tell it (${all.omitted} events left out):`);
+    for (const t of told) console.log(`${t.form === 'legend' ? `c. ${String(t.year).padStart(4)}` : `Year ${String(t.year).padStart(4)}`}: ${t.text}${t.form === 'legend' ? '  [legend]' : ''}`);
+    return;
+  }
   for (const e of sim.chronicle.events) {
     if (e.data?.minor) continue;
     console.log(`Year ${String(e.year).padStart(4)}: ${NARRATE[e.type](e, name, x)}${describeCauses(e)}`);
@@ -79,7 +92,7 @@ export function demo(seed = 7, years = 600, showTree = false) {
   if (showTree) { console.log('\nFamily tree:'); printTree(sim); }
 }
 
-// node demo.js [seed] [years] [--tree]
+// node demo.js [seed] [years] [--tree] [--as=<society name or id>]
 const args = process.argv.slice(2);
 const nums = args.filter(a => !a.startsWith('--')).map(Number);
-demo(nums[0] || 7, nums[1] || 600, args.includes('--tree'));
+demo(nums[0] || 7, nums[1] || 600, args.includes('--tree'), args.find(a => a.startsWith('--as='))?.slice(5) ?? null);

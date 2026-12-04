@@ -101,6 +101,12 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 0; min-h
 .chronicle li.imp3 .yr { color: var(--accent); font-weight: 600; }
 .chronicle li.imp3 .yr::before { content: "◆ "; font-size: 9px; vertical-align: 1px; }
 .chronicle li.imp1 .txt { color: var(--ink-2); font-size: 14px; }
+.chronicle li.legend .txt { font-style: italic; }
+.chronicle .tag { font: 11px var(--sans); color: var(--ink-3); margin-left: 6px; font-style: normal; }
+.voice-note { font: 12px var(--sans); color: var(--ink-2); margin: 4px 0 8px; padding: 6px 8px; background: rgba(142, 47, 31, 0.06); border-left: 3px solid var(--accent); }
+.accounts { list-style: none; margin: 0; padding: 0; }
+.accounts li { margin: 6px 0; font-family: var(--serif); font-size: 14px; line-height: 1.4; }
+.accounts li .who { display: block; font: 12px var(--sans); color: var(--ink-3); }
 .chronicle .because { display: block; font: 12px var(--sans); color: var(--ink-3); margin-top: 2px; }
 
 a.soc, a.per, a.ev { text-decoration: none; cursor: pointer; }

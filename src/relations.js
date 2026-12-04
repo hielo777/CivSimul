@@ -157,6 +157,7 @@ export function spawnChild(sim, parent, { cellId, frac, weight = () => 1, relati
     child.knowledge[tagId] = { ...k, source: tagId === 'foraging' ? k.source : 'inherited', fromId: parent.id };
   }
   child.faithId = parent.faithId;
+  if (parent.memory.literateSince != null) child.memory.literateSince = sim.year; // the archives' copy goes with them
   child.health = { load: parent.health.load, immunity: parent.health.immunity, seen: [...parent.health.seen] };
   sim.societies.push(child);
   setRelation(sim, parent.id, child.id, {

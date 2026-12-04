@@ -4,7 +4,7 @@
  */
 import {
   createSim, step, NARRATE, BIOMES, TECH, totalPopulation, fullName, personById,
-  annotateImportance, ORDERS, rulerTitle, alliesOf,
+  annotateImportance, ORDERS, rulerTitle, alliesOf, chronicleOf, accountsOf,
 } from '../index.js';
 
 /* ---------- constants ---------- */
@@ -26,7 +26,7 @@ const CELL = 18; // canvas pixels per cell (before device-pixel scaling)
 const state = {
   sim: null, snaps: [], years: 1000, t: 1000,
   mode: 'political', selected: null, focusEvent: null,
-  minImportance: 3, onlySelected: false, limit: 250,
+  minImportance: 3, onlySelected: false, limit: 250, voice: 'truth',
   playing: false, playTimer: null, filtered: null,
 };
 
@@ -62,7 +62,8 @@ const epidemicName = (id, cap) => {
   const s = state.sim.epidemics[id - 1].name;
   return `<span class="faith">${esc(cap ? s[0].toUpperCase() + s.slice(1) : s)}</span>`;
 };
-const narrate = e => (NARRATE[e.type] ? NARRATE[e.type](e, linkSoc, { p: linkPer, f: faithName, e: epidemicName }) : e.type);
+const X = { p: linkPer, f: faithName, e: epidemicName };
+const narrate = e => (NARRATE[e.type] ? NARRATE[e.type](e, linkSoc, X) : e.type);
 const linkEv = (e, text) => `<a class="ev" data-ev="${e.id}">${text}</a>`;
 const causeText = c => esc(c.key.replace(/_/g, ' '));
 
@@ -393,7 +394,29 @@ function filteredEvents() {
   return state.filtered;
 }
 
+/** The selected society's own chronicle: legends, partisan records, and what it leaves out (perspective.js) */
+function renderTold(scroll) {
+  const note = $('#voice-note');
+  const s = state.selected !== null ? society(state.selected) : null;
+  note.hidden = false;
+  $('#show-earlier').hidden = true;
+  if (!s) { note.textContent = 'Select a society to read its own chronicle.'; $('#chronicle').innerHTML = ''; return; }
+  const all = chronicleOf(state.sim, s, linkSoc, X, state.t);
+  const list = all.filter(t => t.event.importance >= state.minImportance);
+  const legends = list.filter(t => t.form === 'legend').length;
+  note.innerHTML = `History as the ${linkSoc(s.id)} tell it: ${list.length} entries, ${legends} of them legends from before they could write` +
+    `${all.omitted ? `; ${all.omitted} events they would rather forget are left out` : ''}. Pick “The true history” to compare.`;
+  $('#chronicle').innerHTML = list.slice(-state.limit).map(t =>
+    `<li class="imp${t.event.importance} ${t.form}${state.focusEvent === t.event ? ' on' : ''}" data-ev="${t.event.id}">` +
+    `<span class="yr">${t.form === 'legend' ? `c. ${t.year}` : t.year}</span><span class="txt">${t.text}` +
+    `${t.form === 'legend' ? '<span class="tag">legend</span>' : ''}</span></li>`).join('') ||
+    '<li><span></span><span class="txt">Nothing yet.</span></li>';
+  if (scroll) { const tab = $('#tab-chronicle'); tab.scrollTop = tab.scrollHeight; }
+}
+
 function renderChronicle(scroll = true) {
+  if (state.voice === 'selected') return renderTold(scroll);
+  $('#voice-note').hidden = true;
   const list = filteredEvents();
   // Events up to the current year (the list is in time order)
   let end = list.length;
@@ -507,6 +530,15 @@ function showPerson(id) {
   showTab('details');
 }
 
+/** Each society involved tells the event its own way, or leaves it out */
+function accountsHtml(e) {
+  const accounts = accountsOf(state.sim, e, linkSoc, X);
+  if (!accounts.length) return '<p class="hint">No one else tells it.</p>';
+  return `<ul class="accounts">${accounts.map(({ society: s, told }) =>
+    `<li><span class="who">The ${linkSoc(s.id)}${told?.form === 'legend' ? ', in legend' : told ? ', in their records' : ''}</span>` +
+    (told ? told.text : '<i>Not a word: they leave it out of their chronicles.</i>') + '</li>').join('')}</ul>`;
+}
+
 function showEvent(id) {
   const sim = state.sim;
   const e = sim.chronicle.get(id);
@@ -524,6 +556,7 @@ function showEvent(id) {
     <h3>Why it happened</h3>
     ${e.causes.length ? `<div class="chips">${conds(e)}</div>` +
       (linked(e).length ? `<ul class="tree">${linked(e).map(tree).join('')}</ul>` : '') : '<p class="hint">No recorded causes.</p>'}
+    <h3>How each side tells it</h3>${accountsHtml(e)}
     <h3>What it led to</h3>${eventList(led)}`;
   showTab('details');
   setYear(e.year);
@@ -601,6 +634,7 @@ document.querySelectorAll('.modes button').forEach(b => b.addEventListener('clic
 document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
 $('#importance').addEventListener('change', e => { state.minImportance = +e.target.value; state.filtered = null; state.limit = 250; renderChronicle(); });
 $('#only-selected').addEventListener('change', e => { state.onlySelected = e.target.checked; state.filtered = null; renderChronicle(); });
+$('#voice').addEventListener('change', e => { state.voice = e.target.value; renderChronicle(); });
 $('#show-earlier').addEventListener('click', () => { state.limit += 500; renderChronicle(false); });
 $('#random-seed').addEventListener('click', () => { $('#seed').value = 1 + Math.floor(Math.random() * 99999); });
 $('#run-form').addEventListener('submit', e => { e.preventDefault(); run(+$('#seed').value || 1, +$('#years').value, +$('#continents').value); });

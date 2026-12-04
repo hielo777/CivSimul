@@ -71,7 +71,14 @@
             </select>
           </label>
           <label class="check"><input type="checkbox" id="only-selected"> Only <span id="selected-name">selected society</span></label>
+          <label>Told by
+            <select id="voice">
+              <option value="truth" selected>The true history</option>
+              <option value="selected">The selected society</option>
+            </select>
+          </label>
         </div>
+        <p id="voice-note" class="voice-note" hidden></p>
         <button id="show-earlier" class="link" hidden>Show earlier events</button>
         <ol id="chronicle" class="chronicle"></ol>
       </section>

@@ -16,7 +16,8 @@ The simulation runs in the page. Choose a seed and a length, then explore:
 - **Map modes:** political, faiths, trade, government, alliances and terrain. Hover a cell for details; click a society to follow it.
 - **Timeline:** scrub through history, or press ▶ or the space bar to play it. The arrow keys step 5 years.
 - **Chronicle:** shows major events by default (marked ◆), or notable ones, or everything. Tick "Only …" to follow the selected society.
-- **Details:** pages for societies, people and events. An event's page shows why it happened (its chain of causes) and what it led to.
+- **Details:** pages for societies, people and events. An event's page shows why it happened (its chain of causes), how each side tells it, and what it led to.
+- **Told by:** switch the chronicle from the true history to the selected society's own chronicle (see *Biased chronicles*).
 - The address bar keeps the seed (`#seed=42&years=1000`), so a link reopens the same world.
 
 `npm run build` writes `dist/civ-simul.html`, a single self-contained file that opens straight from disk and can be shared.
@@ -34,8 +35,9 @@ This runs many seeds in parallel and prints the mean, median and range of wars, 
 **In the terminal:**
 
 ```
-node demo.js [seed] [years] [--tree]
+node demo.js [seed] [years] [--tree] [--as=<society>]
 node demo.js 42 1000 --tree
+node demo.js 7 1000 --as=Thashme      # history as the Thashme tell it
 ```
 
 The same seed always gives the same history.
@@ -66,6 +68,7 @@ The same seed always gives the same history.
 | `src/orderTypes.js` | Forms of government and their effects (pure data) |
 | `src/orders.js` | Legitimacy, and how governments change |
 | `src/importance.js` | Scores events as major / notable / minor |
+| `src/perspective.js` | Biased chronicles: each society's own account of its history |
 | `src/sim.js` | Simulation state and the yearly loop |
 | `index.js` | Re-exports everything, for a UI or experiments |
 | `demo.js` | Command-line demo |
@@ -165,6 +168,17 @@ Every society has a **disease load**, which grows with farming, herding, crowdin
 ## Collapse of great realms
 
 An old (60+ years), large (25+ cells) empire or kingdom whose legitimacy has fallen below 0.25 may fall apart all at once. It splits into 2–4 contiguous successor states, each under a ruler of its own, while the capital's region carries on as a chastened rump.
+
+## Biased chronicles (`src/perspective.js`)
+
+The chronicle is the true history. Each society also has **its own account** of the events it took part in, including those of the ancestors it split from:
+- **Legends.** Whatever happened before the society (or its ancestor at the time) learned to write is remembered, not recorded. Numbers swell with the centuries, and dates blur to the decade or half-century ("c. 450").
+- **Records.** Written history is more exact, but partisan. Victories are glorious and the enemy always lost more; failed attacks become "punitive raids"; invaders came "without cause"; rebels are traitors, unless we are the rebels, in which case they are liberators. Borrowed skills become our sages' inventions, plagues are brought by foreigners, and famines are sent by the gods.
+- **Rulers and faiths.** The founder of the house that rules today saved the realm; rivals were usurpers. The current form of government is rightful, and the ones it replaced were tyranny or mob rule. The teller's faith was revealed, and other faiths are heresies.
+- **Names.** Other peoples are allied, kindred, treacherous, heathen or barbarian, depending on alliances, kinship, grudges, faith and way of life.
+- **Silence.** Some defeats, lost provinces, famines and forgotten skills are simply left out, more often by proud peoples: martial cultures, empires and military regimes boast most, republics and literate peoples least.
+
+Accounts are made when the history is read, from the teller's current state, and the same teller always tells an event the same way. They don't change the simulation. In the viewer, choose **Told by → The selected society**, or open any event to compare each side's version.
 
 ## The yearly loop (`src/sim.js`)
 
