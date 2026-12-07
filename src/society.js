@@ -3,6 +3,7 @@ import { newOrder, orderOf } from './orderTypes.js';
 import { AGE_BANDS, AGE_BAND_YEARS, BASE_MORTALITY, FERTILE_BANDS } from './config.js';
 import { BIOMES, neighbors } from './world.js';
 import { TECH } from './tech.js';
+import { seaRange } from './travel.js';
 
 /**
  * Can this society discover (or learn) a skill now? Pass `sim` so that resource-based skills
@@ -294,4 +295,20 @@ export function militaryStrength(s) {
   if (s.knowledge.animalHusbandry) tech *= 1.1;
   // morale matters; a living general (stats.commander) adds 30 %
   return fighters * (0.6 + s.traits.martial) * tech * (0.5 + s.happiness) * (s.stats.commander || 1) * orderOf(s).military;
+}
+
+/**
+ * Sea power: how many warships a society can put to sea. It needs boats (coastal craft, weak) or
+ * sailing (real fleets), a coast to build on, and a people that looks to the sea; trade fleets
+ * double as war fleets, so mercantile peoples are stronger at sea.
+ */
+export function navalStrength(s, world) {
+  const range = seaRange(s);
+  if (!range) return 0;
+  const cells = territoryCells(s, world);
+  const coast = cells.filter(c => c.coastal).length / Math.max(cells.length, 1);
+  if (!coast) return 0;
+  const fighters = s.cohorts.male.reduce((a, v, i) => a + (FIGHTING(i) ? v : 0), 0);
+  return fighters * (0.15 + 0.85 * coast) * (range >= 7 ? 1 : 0.35) * (0.3 + s.traits.seafaring) *
+         (1 + 0.5 * s.traits.mercantile) * (s.knowledge.bronzeWorking ? 1.2 : 1) * orderOf(s).military;
 }

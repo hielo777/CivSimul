@@ -1,6 +1,7 @@
 /** Contact and war */
 import { orderOf, adjustLegitimacy } from './orderTypes.js';
-import { militaryStrength } from './society.js';
+import { militaryStrength, navalStrength } from './society.js';
+import { seaNeighbors } from './travel.js';
 import { callAllies } from './diplomacy.js';
 import { FIGHTING_AGE, randInt } from './util.js';
 import { neighbors } from './world.js';
@@ -17,18 +18,26 @@ export function conflictPhase(sim) {
 
   for (const a of order) {
     if (a.extinct || a.memory.lastWarYear === sim.year) continue;
-    for (const d of neighborSocieties(sim, a)) {
+    // Targets: land neighbours, and — for peoples with ships — anyone across the water
+    const land = neighborSocieties(sim, a);
+    const targets = land.map(d => [d, false]);
+    if (navalStrength(a, sim.world) > 0) {
+      const near = new Set(land.map(d => d.id));
+      for (const d of seaNeighbors(sim, a)) if (!near.has(d.id)) targets.push([d, true]);
+    }
+    for (const [d, bySea] of targets) {
       let rel = getRelation(sim, a.id, d.id);
       if (!rel) {
         const kinship = treeKinship(sim, a, d);
         rel = setRelation(sim, a.id, d.id, { kinship, trust: 0.4, grievance: {}, since: sim.year, origin: 'contact' });
-        if (kinship < 0.1) chronicle.record({ year: sim.year, type: 'contact', actors: [a.id, d.id] });
+        if (kinship < 0.1) chronicle.record({ year: sim.year, type: 'contact', actors: [a.id, d.id], data: bySea ? { bySea: true } : {} });
       }
-      if (d.memory.lastWarYear === sim.year) continue;
+      if (d.extinct || d.memory.lastWarYear === sim.year) continue;
       if (rel.truceUntil > sim.year) continue; // a truce holds after every war
       if (allianceBetween(sim, a.id, d.id)) continue; // allies don't attack each other
 
-      const A = militaryStrength(a);
+      // Across the sea, an army is only as large as the fleet that carries it
+      const A = bySea ? Math.min(militaryStrength(a), 2.5 * navalStrength(a, sim.world)) : militaryStrength(a);
       const D = militaryStrength(d) * (d.lifestyle === 'settled' ? 1.25 : 1); // defenders' advantage
       // An attacker must reckon with the target's allies, who may come to its aid
       const backing = alliesOf(sim, d).filter(x => x.id !== a.id).reduce((sum, x) => sum + 0.6 * militaryStrength(x), 0);
@@ -37,6 +46,9 @@ export function conflictPhase(sim) {
       const hungry = Math.max(0, a.stats.pressure - 0.92);
       let p = 0.0005 + a.traits.martial * 0.004 + grudge * 0.02 +
               Math.min(0.012, hungry * 0.1) + (a.happiness < 0.4 ? 0.004 : 0);
+      // Sea powers fight over the sea lanes: rich, mercantile seafarers are tempting prey and rivals
+      const rivals = bySea && d.knowledge.sailing && a.traits.mercantile > 0.35 && a.traits.seafaring > 0.4;
+      if (bySea) p = p * 0.5 + (rivals ? 0.0015 * a.traits.mercantile : 0) + 0.001 * a.traits.seafaring * a.traits.martial;
       // War weariness: a people exhausted by recent wars has little appetite for another
       p *= 1 - (a.stats.weariness || 0);
       // Rulers tilt the odds: ambitious and cruel ones start more wars
@@ -62,14 +74,15 @@ export function conflictPhase(sim) {
       if (a.happiness < 0.4) causes.push({ kind: 'condition', key: 'unrest_at_home' });
       if (ruler && ruler.traits.ambition > 0.7) causes.push({ kind: 'condition', key: 'ambitious_ruler' });
       if (holy) causes.push({ kind: 'condition', key: 'holy_war' });
-      if (!causes.length) causes.push({ kind: 'condition', key: A > D * 1.5 ? 'opportunity' : 'border_dispute' });
-      wageWar(sim, a, d, A, D, causes);
+      if (rivals) causes.push({ kind: 'condition', key: 'sea_rivalry' });
+      if (!causes.length) causes.push({ kind: 'condition', key: A > D * 1.5 ? 'opportunity' : bySea ? 'plunder' : 'border_dispute' });
+      wageWar(sim, a, d, A, D, causes, bySea);
       break; // one war per society per year
     }
   }
 }
 
-export function wageWar(sim, a, d, A, D, causes) {
+export function wageWar(sim, a, d, A, D, causes, bySea = false) {
   const { rng, world, chronicle } = sim;
   // Who leads each side: a general (one may rise to the occasion) and, if ambitious, the ruler
   const leaders = {};
@@ -82,8 +95,6 @@ export function wageWar(sim, a, d, A, D, causes) {
   }
   // The defender's allies decide whether to march (diplomacy.js)
   const allies = callAllies(sim, a, d);
-  const D2 = D + allies.reduce((sum, x) => sum + 0.7 * militaryStrength(x), 0);
-  const aWins = rng() < A / (A + D2);
   for (const x of allies) {
     killFraction(x, 0.03 + rng() * 0.05, FIGHTING_AGE, ['male']);
     x.stats.weariness = Math.min(0.9, (x.stats.weariness || 0) + 0.1);
@@ -91,17 +102,55 @@ export function wageWar(sim, a, d, A, D, causes) {
     const r = getRelation(sim, x.id, a.id);
     if (r) { addGrievance(r, x.id, 0.1); r.trust = Math.max(0, r.trust - 0.1); }
   }
-  const w = aWins ? a : d, l = aWins ? d : a;
-  const losses = {
-    [w.id]: Math.round(killFraction(w, 0.05 + rng() * 0.08, FIGHTING_AGE, ['male'])),
-    [l.id]: Math.round(killFraction(l, 0.15 + rng() * 0.2, FIGHTING_AGE, ['male']) + killFraction(l, 0.02 + rng() * 0.03)),
-  };
-  w.stats.shock += 0.05;
-  l.stats.shock += 0.2;
+  const losses = { [a.id]: 0, [d.id]: 0 };
+  const sailors = (s, f) => (losses[s.id] += Math.round(killFraction(s, f, FIGHTING_AGE, ['male'])));
 
-  // A victorious attacker takes land (settled) or captives (nomads)
-  let cellsTaken = 0;
-  if (aWins && a.lifestyle === 'settled' && d.lifestyle === 'settled') {
+  // At sea: a defender with a fleet (its own and its allies') meets the invaders before they land
+  let naval = null;
+  if (bySea) {
+    const Na = navalStrength(a, world);
+    const Nd = navalStrength(d, world) + allies.reduce((sum, x) => sum + 0.7 * navalStrength(x, world), 0);
+    if (Nd > 0.15 * Na) {
+      const aRules = rng() < Na / (Na + Nd * 1.1);
+      naval = { winner: aRules ? a.id : d.id };
+      sailors(aRules ? a : d, 0.02 + rng() * 0.03);  // ships sink with all hands:
+      sailors(aRules ? d : a, 0.07 + rng() * 0.08);  // the beaten fleet loses far more
+    }
+  }
+
+  let aWins, landed = !naval || naval.winner === a.id;
+  if (landed) {
+    const D2 = D + allies.reduce((sum, x) => sum + 0.7 * militaryStrength(x), 0);
+    aWins = rng() < A / (A + D2);
+    const w = aWins ? a : d, l = aWins ? d : a;
+    sailors(w, 0.05 + rng() * 0.08);
+    losses[l.id] += Math.round(killFraction(l, 0.15 + rng() * 0.2, FIGHTING_AGE, ['male']) + killFraction(l, 0.02 + rng() * 0.03));
+  } else aWins = false; // beaten at sea: the invasion never lands
+  const w = aWins ? a : d, l = aWins ? d : a;
+  w.stats.shock += 0.05;
+  l.stats.shock += landed ? 0.2 : 0.1;
+
+  // A victorious attacker takes land (settled) or captives (nomads). From the sea, it seizes a
+  // stretch of coast when it wants land; otherwise it raids: grain and captives, then home.
+  let cellsTaken = 0, raid = null;
+  if (aWins && bySea) {
+    const coast = territoryCells(d, world).filter(c => c.coastal && (c.id !== d.capital || d.territory.length === 1));
+    const wantsLand = a.lifestyle === 'settled' && d.lifestyle === 'settled' && coast.length &&
+                      (a.stats.pressure > 0.92 || rng() < 0.3);
+    if (wantsLand) {
+      const take = coast[Math.floor(rng() * coast.length)];
+      const before = d.territory.length;
+      take.ownerId = a.id; a.territory.push(take.id);
+      d.territory = d.territory.filter(id => id !== take.id);
+      movePeople(d, a, (1 / before) * 0.8);
+      cellsTaken = 1;
+    } else {
+      const grain = (d.stats.stores || 0) * 0.4;
+      d.stats.stores = (d.stats.stores || 0) - grain;
+      if (a.lifestyle === 'settled' && a.knowledge.pottery) a.stats.stores = (a.stats.stores || 0) + grain * 0.7;
+      raid = { captives: Math.round(movePeople(d, a, 0.03)), grain: Math.round(grain) };
+    }
+  } else if (aWins && a.lifestyle === 'settled' && d.lifestyle === 'settled') {
     const mine = new Set(a.territory);
     const border = territoryCells(d, world).filter(c => neighbors(world, c).some(n => mine.has(n.id)) &&
                                                        (c.id !== d.capital || d.territory.length === 1));
@@ -126,7 +175,7 @@ export function wageWar(sim, a, d, A, D, causes) {
   adjustLegitimacy(w, 0.03); // victory lends a government prestige; defeat costs it
   adjustLegitimacy(l, -0.05);
   l.stats.weariness = Math.min(0.9, (l.stats.weariness || 0) + 0.3);
-  l.stats.stores = (l.stats.stores || 0) * 0.6; // the victors plunder the granaries
+  if (aWins && !raid) l.stats.stores = (l.stats.stores || 0) * 0.6; // the victors plunder the granaries
 
   leaders[w.id].forEach(x => x.tally.won++);
   w.traits.martial = Math.min(1, w.traits.martial + 0.01); // victory breeds a martial culture (it fades in peace, see sim.js)
@@ -136,6 +185,7 @@ export function wageWar(sim, a, d, A, D, causes) {
   const warId = chronicle.record({ year: sim.year, type: 'war', actors: [a.id, d.id], cells: [a.capital, d.capital],
     causes, people: [...leaders[a.id], ...leaders[d.id]].map(x => x.id),
     data: { attacker: a.id, winner: w.id, losses, cellsTaken, fallen: fallen.map(x => x.id), allies: allies.map(x => x.id),
+            ...(bySea ? { bySea: true, naval, landed, raid } : {}),
             leaders: { [a.id]: leaders[a.id].map(x => x.id), [d.id]: leaders[d.id].map(x => x.id) } } });
   for (const x of fallen) killIndividual(sim, x, 'battle');
 

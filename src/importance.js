@@ -31,7 +31,7 @@ export function importance(e, firstInWorld = false) {
     case 'learned':    if (e.data.tags.some(t => ['bronzeWorking', 'ironWorking', 'writing', 'sailing', 'agriculture'].includes(t))) v = 2; break;
     case 'secession':  if (e.data.people < 500) v = 2; break;
     case 'expansion':  if (e.data.gained >= 10) v = 2; break;
-    case 'war':        if (sum(e.data.losses) < 60) v = 1; break;
+    case 'war':        if (sum(e.data.losses) < 60 && !e.data.naval) v = 1; break; // battles at sea are always told
     case 'ruler_death': if (e.data.reign >= 40 || e.data.cause === 'battle') v = 2; break;
     case 'prophet_death': if (e.data.followers >= 3) v = 2; break;
     case 'alliance_broken': if (e.data.reason === 'lapsed') v = 1; break;

@@ -30,7 +30,7 @@ node tools/balance.js --seeds 100 --years 1500 --continents 1
 node tools/balance.js --json > runs.json          # raw numbers per run
 ```
 
-This runs many seeds in parallel and prints the mean, median and range of wars, conquests, secessions and famines per century, society lifespans, empire sizes, when key skills first appear, when the second continent is reached, and how societies end, governments, epidemics, collapses, alliances and unions, plus a wars-by-century curve and the same curve per 10 living societies (how warlike the world is, apart from how crowded). `TARGETS` at the top of `tools/balance.js` says what a healthy history looks like; metrics outside it are flagged. Use it to check any tuning change against many worlds instead of one.
+This runs many seeds in parallel and prints the mean, median and range of wars (and wars, battles and raids at sea), conquests, secessions and famines per century, society lifespans, empire sizes, when key skills first appear, when the second continent is reached, and how societies end, governments, epidemics, collapses, alliances and unions, plus a wars-by-century curve and the same curve per 10 living societies (how warlike the world is, apart from how crowded). `TARGETS` at the top of `tools/balance.js` says what a healthy history looks like; metrics outside it are flagged. Use it to check any tuning change against many worlds instead of one.
 
 **In the terminal:**
 
@@ -63,7 +63,7 @@ The same seed always gives the same history.
 | `src/growth.js` | Splitting (nomads) and expansion (settled societies) |
 | `src/disasters.js` | Droughts, floods, storms, earthquakes, volcanoes |
 | `src/unrest.js` | Happiness, secession, dissolution, collapse of great realms |
-| `src/conflict.js` | Contact, war, conquest |
+| `src/conflict.js` | Contact, war (by land and across the sea), conquest |
 | `src/individuals.js` | Notable people, dynasties, faiths |
 | `src/orderTypes.js` | Forms of government and their effects (pure data) |
 | `src/orders.js` | Legitimacy, and how governments change |
@@ -126,6 +126,17 @@ Each society has a **capacity** (how many people its land feeds) and a **pressur
 - **Hunger** is pressure after the granaries have been used. It decides famine deaths and births. Pressure itself (a full land) still drives expansion, splitting, land-hungry wars and discontent at having no room for the young.
 - **Famines** now come mostly from shocks that outlast the stores, and from nomads, who keep none. When a storing people starves, the chronicle cites **empty granaries**.
 
+## War at sea (`src/conflict.js`)
+
+Peoples with ships can make war on anyone across the water, not just their land neighbours.
+- **Sea power** (`navalStrength`) needs boats (coastal craft, weak) or sailing (sea-going fleets), a coast to build them on, and a people that looks to the sea. Mercantile peoples are stronger at sea, since trade fleets double as war fleets.
+- **Why fight.** Across the sea, wars come from the same causes as on land (grudges, land hunger, ambition, faith), but are half as likely. To those, two motives are added: plunder, and rivalry between mercantile seafaring powers over the sea lanes.
+- **An army is only as large as its fleet.** An invasion force can be at most 2.5 times the attacker's sea power.
+- **Battle at sea.** If the defender (with its allies' fleets) has a real navy, the fleets meet first. A beaten fleet loses many more men, and a beaten invader never lands.
+- **Landing.** Once ashore, the armies fight as on land. A winner that wants land seizes a stretch of coast, which may become an overseas province. Otherwise it raids: it takes part of the granaries and some captives, then sails home. A small island people can be conquered outright.
+
+Overseas provinces lie far from the capital, so they are the first to break away when unrest leads to secession. In the viewer, a society's page shows its fleet compared with the strongest in the world.
+
 ## Governments (`src/orderTypes.js`, `src/orders.js`)
 
 Every society has a form of government, its **order**:
@@ -173,7 +184,7 @@ An old (60+ years), large (25+ cells) empire or kingdom whose legitimacy has fal
 
 The chronicle is the true history. Each society also has **its own account** of the events it took part in, including those of the ancestors it split from:
 - **Legends.** Whatever happened before the society (or its ancestor at the time) learned to write is remembered, not recorded. Numbers swell with the centuries, and dates blur to the decade or half-century ("c. 450").
-- **Records.** Written history is more exact, but partisan. Victories are glorious and the enemy always lost more; failed attacks become "punitive raids"; invaders came "without cause"; rebels are traitors, unless we are the rebels, in which case they are liberators. Borrowed skills become our sages' inventions, plagues are brought by foreigners, and famines are sent by the gods.
+- **Records.** Written history is more exact, but partisan. Victories are glorious and the enemy always lost more; failed attacks become "punitive raids", and lost fleets were "scattered by storms"; raiders are pirates, unless they are ours; invaders came "without cause"; rebels are traitors, unless we are the rebels, in which case they are liberators. Borrowed skills become our sages' inventions, plagues are brought by foreigners, and famines are sent by the gods.
 - **Rulers and faiths.** The founder of the house that rules today saved the realm; rivals were usurpers. The current form of government is rightful, and the ones it replaced were tyranny or mob rule. The teller's faith was revealed, and other faiths are heresies.
 - **Names.** Other peoples are allied, kindred, treacherous, heathen or barbarian, depending on alliances, kinship, grudges, faith and way of life.
 - **Silence.** Some defeats, lost provinces, famines and forgotten skills are simply left out, more often by proud peoples: martial cultures, empires and military regimes boast most, republics and literate peoples least.
@@ -186,5 +197,5 @@ Accounts are made when the history is read, from the teller's current state, and
 2. For each society: capacity and pressure, granaries, births and deaths, famine, discovery, loss of skills, settling, migration, expansion or splitting, happiness and unrest.
 3. Trade between neighbours, by land and by sea. Then epidemics: outbreaks, deaths, spread along borders and trade routes.
 4. Notable individuals: ageing and death, succession, new prophets, trendsetters and rebels, spread of faiths. Then governments: legitimacy drifts, great realms may collapse, and orders may change. Then peaceful unions (inherited crowns, federations, joining by consent). Then diplomacy: trust grows or fades, and alliances form and break.
-5. Contact and war between neighbours. Wars start from grudges, land hunger (a crowded land), ambition, martial culture and faith, held back by kinship, trust, war weariness and a 10–25-year truce after each war.
+5. Contact and war between neighbours, and across the sea for peoples with fleets. Wars start from grudges, land hunger (a crowded land), ambition, martial culture and faith, held back by kinship, trust, war weariness and a 10–25-year truce after each war.
 6. Relations fade: kinship over generations, grudges over decades.

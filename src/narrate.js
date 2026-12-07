@@ -50,6 +50,17 @@ export const NARRATE = {
     const f = e.data.fallen || [];
     const fallen = f.length ? ` ${listNames(f.map(x.p))} ${f.length === 1 ? 'falls' : 'fall'} in battle.` : '';
     const aided = e.data.allies?.length ? `, aided by the ${listNames(e.data.allies.map(n))}` : '';
+    if (e.data.bySea) {
+      const atSea = e.data.naval ? (e.data.naval.winner === a ? 'win the battle at sea, ' : '') : '';
+      let end;
+      if (!e.data.landed) end = `the fleet of the ${n(a)} is defeated at sea and turns back`;
+      else if (e.data.winner !== a) end = `${atSea}land, and are driven back into the sea`;
+      else if (e.data.cellsTaken) end = `${atSea}land, and seize a stretch of coast`;
+      else if (e.data.raid) end = `${atSea}land, and sail home with plunder and ${e.data.raid.captives} captives`;
+      else end = `${atSea}land, and win`;
+      return `The ${n(a)}${led(a)} sail against the ${n(d)}${led(d)}${aided}; ` +
+        (e.data.landed ? `they ${end}` : end) + `. About ${deaths} die.` + fallen;
+    }
     return `The ${n(a)}${led(a)} attack the ${n(d)}${led(d)}${aided}; ` +
       (e.data.winner === a ? `the ${n(a)} win` + (e.data.cellsTaken ? ` and take ${e.data.cellsTaken} cell(s)` : '')
                            : 'the attack is repelled') + `. About ${deaths} die.` + fallen;

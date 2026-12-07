@@ -4,7 +4,7 @@
  */
 import {
   createSim, step, NARRATE, BIOMES, TECH, totalPopulation, fullName, personById,
-  annotateImportance, ORDERS, rulerTitle, alliesOf, chronicleOf, accountsOf,
+  annotateImportance, ORDERS, rulerTitle, alliesOf, chronicleOf, accountsOf, navalStrength,
 } from '../index.js';
 
 /* ---------- constants ---------- */
@@ -79,7 +79,8 @@ function snapshot(sim) {
       faithId: s.faithId, rulerId: s.rulerId, happiness: s.happiness, lifestyle: s.lifestyle,
       tradePartners: s.stats.tradePartners || 0, order: s.order.type, orderSince: s.order.since, legitimacy: s.order.legitimacy,
       sick: s.epidemic ? s.epidemic.id : 0, load: s.health.load, immunity: s.health.immunity,
-      pressure: s.stats.pressure, stores: s.stats.stores || 0, granaries: s.lifestyle === 'settled' && !!s.knowledge.pottery });
+      pressure: s.stats.pressure, stores: s.stats.stores || 0, granaries: s.lifestyle === 'settled' && !!s.knowledge.pottery,
+      navy: navalStrength(s, sim.world), sailing: !!s.knowledge.sailing });
   }
   const trade = (sim.trade || []).map(t => [t.a, t.b, t.bySea]);
   const alliances = (sim.alliances || []).filter(x => x.ended === null).map(x => [x.a, x.b, x.againstId]);
@@ -450,6 +451,15 @@ function eventList(events, max = 25) {
     `<li data-ev="${e.id}"><span class="yr">${e.year}</span>${narrate(e)}</li>`).join('')}</ul>`;
 }
 
+/** A society's fleet, compared with the strongest in the world at the time */
+function fleetText(now, snap) {
+  if (!now.navy) return 'none';
+  const best = Math.max(...[...snap.soc.values()].map(x => x.navy || 0));
+  const share = now.navy / best;
+  return `${now.sailing ? 'sea-going ships' : 'coastal boats'} · ` +
+    (share >= 0.999 ? 'the strongest fleet in the world' : `${Math.max(1, Math.round(share * 100))}% of the strongest fleet`);
+}
+
 function showSociety(id) {
   const s = society(id);
   if (!s) return;
@@ -472,6 +482,7 @@ function showSociety(id) {
       <dt>Happiness</dt><dd>${Math.round(now.happiness * 100)}%</dd>
       <dt>Food</dt><dd>land ${Math.round(now.pressure * 100)}% full · ${now.granaries
         ? `granaries hold ${(now.stores / Math.max(now.pop, 1)).toFixed(1)} years' food` : 'no granaries'}</dd>
+      <dt>Fleet</dt><dd>${fleetText(now, snap)}</dd>
       <dt>Government</dt><dd>${ORDERS[now.order].label} since ${now.orderSince} · legitimacy ${Math.round(now.legitimacy * 100)}%</dd>
       <dt>Faith</dt><dd>${faithName(now.faithId)}</dd>
       <dt>Trade partners</dt><dd>${now.tradePartners}</dd>

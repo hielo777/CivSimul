@@ -73,6 +73,9 @@ async function measure(seed, years, continents) {
   return {
     seed,
     'Wars per century': count('war') / centuries,
+    'Wars across the sea per century': ev.filter(e => e.type === 'war' && e.data.bySea).length / centuries,
+    'Battles at sea per century': ev.filter(e => e.type === 'war' && e.data.naval).length / centuries,
+    'Sea raids per century': ev.filter(e => e.type === 'war' && e.data.raid).length / centuries,
     'Conquests per century': count('conquest') / centuries,
     'Secessions per century': count('secession') / centuries,
     'Famines per century': count('famine') / centuries,

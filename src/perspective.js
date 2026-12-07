@@ -126,6 +126,20 @@ export function tellAs(sim, v, e, n, x) {
       const theirs = num(Math.max((d.losses[other] || 0) * (1 + 1.5 * v.bias), (d.losses[mine] || 0) * (1.2 + v.bias)));
       const fell = (d.fallen || []).filter(id => personById(sim, id)?.societyId === mine);
       const hero = fell.length ? ` ${listNames(fell.map(x.p))} ${fell.length === 1 ? 'dies' : 'die'} a hero's death.` : '';
+      if (d.bySea) {
+        // Wars across the sea: fleets, landings, raids — and storms to blame for any failure
+        if (mine === a && w === a) return out(d.raid
+          ? `The ships of the ${n(a)} return from the land of the ${N(def)} laden with plunder and ${num(d.raid.captives * (1 + v.bias))} captives.` + hero
+          : `The fleet of the ${n(a)} carries its warriors across the sea and wins a foothold on the coast of the ${N(def)}. ${theirs} of the enemy fall.` + hero);
+        if (mine === a) return leaveOut(0.4) ? null : out(d.landed
+          ? `The ${n(a)} land on the shores of the ${N(def)}, teach them a lesson, and sail home.` + hero
+          : `The fleet of the ${n(a)}, sailing against the ${N(def)}, is scattered by storms.`);
+        if (w === def) return out(d.landed
+          ? `The ${N(a)} land on the shores of the ${n(def)} and are thrown back into the sea; ${theirs} of the invaders perish.` + hero
+          : `The fleet of the ${n(def)} destroys the armada of the ${N(a)}; ${theirs} of the invaders drown.` + hero);
+        return d.raid ? out(`Pirates of the ${N(a)} fall upon the coast of the ${n(def)}, burning and pillaging.` + hero)
+          : leaveOut(0.2) ? null : out(`By treachery, the ${N(a)} seize a stretch of the ${n(def)} coast.` + hero);
+      }
       if (mine === a && w === a)
         return out(`The ${n(a)} march against the ${N(def)} and win a glorious victory` +
           (d.cellsTaken ? `, taking ${d.cellsTaken} cell(s) of their land` : '') + `. ${theirs} of the enemy fall; the ${n(a)} lose only ${ours}.` + hero);
