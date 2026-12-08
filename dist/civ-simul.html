@@ -117,10 +117,32 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 0; min-h
 .accounts li .who { display: block; font: 12px var(--sans); color: var(--ink-3); }
 .chronicle .because { display: block; font: 12px var(--sans); color: var(--ink-3); margin-top: 2px; }
 
-a.soc, a.per, a.ev { text-decoration: none; cursor: pointer; }
+/* ---------- family tree of societies ---------- */
+.lineage { border: 1px solid var(--ink); background: var(--card); max-height: calc(100vh - 230px); min-height: 420px; overflow: auto; }
+.lineage svg { display: block; font-family: var(--serif); }
+.lineage .row { cursor: pointer; }
+.lineage .row:hover text { fill: var(--accent); }
+.lineage .row.dim { opacity: 0.22; }
+.lineage .axis text { font: 10px var(--sans); fill: var(--ink-3); }
+.export-row { display: flex; justify-content: flex-end; margin: 2px 0 6px; }
+.export-row button { font-size: 12px; padding: 3px 9px; }
+
+/* ---------- timelines on person and dynasty pages ---------- */
+.track { position: relative; height: 14px; background: var(--paper-2); border-radius: 3px; }
+.track .span { position: absolute; top: 3px; height: 8px; border-radius: 2px; background: var(--ink-3); }
+.track .span.role { background: var(--accent-2); }
+.track .dot { position: absolute; top: 2px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--accent); border: 1px solid var(--card); cursor: pointer; }
+.track .dot:hover { transform: scale(1.3); }
+.track-ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-3); margin-top: 2px; }
+.reigns { list-style: none; padding: 0; margin: 4px 0; }
+.reigns li { display: grid; grid-template-columns: 150px 1fr; gap: 8px; align-items: center; padding: 2px 0; }
+.reigns .who { font-family: var(--serif); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+a.soc, a.per, a.ev, a.dyn { text-decoration: none; cursor: pointer; }
 a.soc { border-bottom: 2px solid var(--c, var(--ink-3)); }
 a.per { font-style: italic; border-bottom: 1px dotted var(--ink-3); }
-a.soc:hover, a.per:hover, a.ev:hover { color: var(--accent); }
+a.soc:hover, a.per:hover, a.ev:hover, a.dyn:hover { color: var(--accent); }
+a.dyn { border-bottom: 1px dotted var(--ink-3); }
 .faith { font-style: italic; }
 
 /* ---------- details ---------- */
@@ -181,6 +203,7 @@ span.chip[title] { cursor: help; }
           <button data-mode="government">Government</button>
           <button data-mode="alliances">Alliances</button>
           <button data-mode="terrain">Terrain</button>
+          <button data-mode="lineage" title="Every society that ever lived, as a family tree through time">Family tree</button>
         </div>
         <div class="world-stats" id="world-stats"></div>
       </div>
@@ -188,6 +211,7 @@ span.chip[title] { cursor: help; }
         <canvas id="map"></canvas>
         <div id="tooltip" class="tooltip" hidden></div>
       </div>
+      <div id="lineage" class="lineage" hidden></div>
       <div class="timeline">
         <button id="play" title="Play (space)">▶</button>
         <input id="year" type="range" min="0" max="1000" step="5" value="1000">
@@ -223,6 +247,7 @@ span.chip[title] { cursor: help; }
             </select>
           </label>
         </div>
+        <div class="export-row"><button type="button" id="export" title="Download the chronicle as shown, as a Markdown file">Export chronicle ⤓</button></div>
         <p id="voice-note" class="voice-note" hidden></p>
         <button id="show-earlier" class="link" hidden>Show earlier events</button>
         <ol id="chronicle" class="chronicle"></ol>
@@ -3908,7 +3933,7 @@ const CELL = 18; // canvas pixels per cell (before device-pixel scaling)
 /* ---------- state ---------- */
 
 const state = {
-  sim: null, snaps: [], years: 1000, t: 1000,
+  sim: null, snaps: [], years: 1000, t: 1000, seed: null,
   mode: 'political', selected: null, focusEvent: null,
   minImportance: 3, onlySelected: false, limit: 250, voice: 'truth',
   playing: false, playTimer: null, filtered: null,
@@ -3947,6 +3972,16 @@ const epidemicName = (id, cap) => {
   return `<span class="faith">${esc(cap ? s[0].toUpperCase() + s.slice(1) : s)}</span>`;
 };
 const X = { p: linkPer, f: faithName, e: epidemicName };
+const linkDyn = id => { const d = state.sim.dynasties[id - 1]; return d ? `<a class="dyn" data-dyn="${id}">${esc(d.name)}</a>` : '?'; };
+/** Plain-text versions of the name helpers, for export */
+const plainSoc = id => society(id)?.name ?? '?';
+const PLAIN = {
+  p: id => { const p = personById(state.sim, id); return p ? fullName(p) : '?'; },
+  f: id => (id ? faith(id).name : 'ancestral beliefs'),
+  e: (id, cap) => { const s = state.sim.epidemics[id - 1].name; return cap ? s[0].toUpperCase() + s.slice(1) : s; },
+};
+/** Position on a time track, as a percentage */
+const pct = (y, from, to) => `${(100 * (y - from)) / Math.max(1, to - from)}%`;
 const narrate = e => (NARRATE[e.type] ? NARRATE[e.type](e, linkSoc, X) : e.type);
 const linkEv = (e, text) => `<a class="ev" data-ev="${e.id}">${text}</a>`;
 const causeText = c => esc(c.key.replace(/_/g, ' '));
@@ -3988,7 +4023,7 @@ async function run(seed, years, continents = 2) {
     }
   }
   annotateImportance(sim.chronicle);
-  Object.assign(state, { sim, snaps, years, t: years, selected: null, focusEvent: null, filtered: null, limit: 250 });
+  Object.assign(state, { sim, snaps, years, seed, t: years, selected: null, focusEvent: null, filtered: null, limit: 250 });
   const slider = $('#year');
   slider.max = years;
   slider.value = years;
@@ -4255,6 +4290,10 @@ function renderLegend() {
     el.innerHTML = `<span><i style="background:rgba(40,30,20,0.75)"></i>Land trade (${t.filter(x => !x.at(2)).length})</span>` +
       `<span><i style="background:rgb(255,236,170)"></i>Sea trade (${t.filter(x => x.at(2)).length})</span>` +
       '<span>Trade spreads skills, builds trust and adds food security.</span>';
+  } else if (state.mode === 'lineage') {
+    el.innerHTML = '<div>Each bar is a society, from its founding to its end; lines join daughters to the people they came from. ' +
+      'End marks: <b style="color:#a33">●</b> conquered, <b style="color:#b8902a">●</b> united, <b style="color:#777">●</b> dissolved or died out. ' +
+      'The red line is the year on the timeline. Click a society to see its own line.</div>';
   } else {
     el.innerHTML = '<span>Colours are societies; black dots are capitals; red hatching = epidemic. Click a society to follow it.</span>';
   }
@@ -4335,6 +4374,133 @@ function eventList(events, max = 25) {
     `<li data-ev="${e.id}"><span class="yr">${e.year}</span>${narrate(e)}</li>`).join('')}</ul>`;
 }
 
+/**
+ * The family tree of societies through time: one row per society, from founding to end, in
+ * family order (each society directly below the one it came from), with a line where it split off.
+ */
+function renderLineage() {
+  const sim = state.sim, el = $('#lineage');
+  const kids = new Map();
+  for (const s of sim.societies) if (s.parentId) (kids.get(s.parentId) || kids.set(s.parentId, []).get(s.parentId)).push(s);
+  const rows = [];
+  const walk = (s, depth) => {
+    rows.push(s);
+    for (const c of (kids.get(s.id) || []).sort((a, b) => a.foundedYear - b.foundedYear)) walk(c, depth + 1);
+  };
+  for (const root of sim.societies.filter(s => !s.parentId)) walk(root, 0);
+  const index = new Map(rows.map((s, i) => [s.id, i]));
+
+  // The selected society's line: its ancestors and all its descendants
+  const line = new Set();
+  if (state.selected !== null) {
+    for (let c = society(state.selected); c; c = c.parentId ? society(c.parentId) : null) line.add(c.id);
+    const down = id => { line.add(id); for (const c of kids.get(id) || []) down(c.id); };
+    down(state.selected);
+  }
+
+  const W = Math.max(600, el.clientWidth - 2), ROW = 16, TOP = 24, H = TOP + rows.length * ROW + 10;
+  const x = y => 6 + (y / state.years) * (W - 12);
+  const end = s => s.endedYear ?? state.years;
+  const fateColour = { conquered: '#a33', united: '#b8902a', dissolved: '#777', died_out: '#777', disaster: '#777', epidemic: '#777' };
+  let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
+  // Century axis
+  svg += '<g class="axis">';
+  for (let y = 0; y <= state.years; y += 100) {
+    svg += `<line x1="${x(y)}" x2="${x(y)}" y1="16" y2="${H}" stroke="#e3dac8"/><text x="${x(y) + 2}" y="12">${y}</text>`;
+  }
+  svg += '</g>';
+  // Where each daughter split off: a line down from the parent's row
+  svg += '<g stroke="#b9ae9a" stroke-width="1">';
+  for (const s of rows) {
+    if (!s.parentId || !index.has(s.parentId)) continue;
+    const y1 = TOP + index.get(s.parentId) * ROW + 10, y2 = TOP + index.get(s.id) * ROW + 10;
+    svg += `<line x1="${x(s.foundedYear)}" x2="${x(s.foundedYear)}" y1="${y1}" y2="${y2}"${line.size && !(line.has(s.id) && line.has(s.parentId)) ? ' opacity="0.2"' : ''}/>`;
+  }
+  svg += '</g>';
+  for (const [i, s] of rows.entries()) {
+    const y = TOP + i * ROW, x1 = x(s.foundedYear), x2 = Math.max(x1 + 2, x(end(s)));
+    const tip = `${s.name}: ${s.foundedYear}–${s.extinct ? `${s.endedYear} (${FATES[s.fate] || 'ended'})` : 'today'}`;
+    const dim = line.size && !line.has(s.id) ? ' dim' : '';
+    svg += `<g class="row${dim}" data-soc="${s.id}"><title>${esc(tip)}</title>` +
+      `<rect x="${x1}" y="${y + 6}" width="${x2 - x1}" height="8" rx="2" fill="${socColor(s.id, 0.85)}"` +
+      `${s.id === state.selected ? ' stroke="#2a251f" stroke-width="1.5"' : ''}/>` +
+      (s.extinct ? `<circle cx="${x2}" cy="${y + 10}" r="3" fill="${fateColour[s.fate] || '#777'}"/>` : '') +
+      `<text x="${Math.min(x1 + 3, W - 80)}" y="${y + 4}" font-size="10" fill="#2a251f">${esc(s.name)}</text></g>`;
+  }
+  svg += `<line x1="${x(state.t)}" x2="${x(state.t)}" y1="14" y2="${H}" stroke="#c0392b" stroke-width="1.5"/></svg>`;
+  el.innerHTML = svg;
+  // Bring a newly selected society's row into view
+  if (state.selected !== null && state.treeShown !== state.selected && index.has(state.selected)) {
+    const y = TOP + index.get(state.selected) * ROW;
+    if (y < el.scrollTop || y > el.scrollTop + el.clientHeight - 40) el.scrollTop = Math.max(0, y - el.clientHeight / 3);
+  }
+  state.treeShown = state.selected;
+}
+
+/** When each ruler of a dynasty reigned: until the next ruler took over, or the ruler died or the house fell */
+function reignsOf(d) {
+  const sim = state.sim;
+  return d.rulers.map((id, i) => {
+    const p = personById(sim, id);
+    const next = d.rulers[i + 1] ? personById(sim, d.rulers[i + 1]).roleSince : null;
+    const until = next ?? Math.min(p.died ?? sim.year, d.ended ?? sim.year);
+    return { p, from: p.roleSince, to: Math.max(p.roleSince, until) };
+  });
+}
+
+function showDynasty(id) {
+  const sim = state.sim, d = sim.dynasties[id - 1];
+  if (!d) return;
+  const reigns = reignsOf(d), from = d.founded, to = d.ended ?? sim.year;
+  const founder = personById(sim, d.founderId);
+  const events = sim.chronicle.events.filter(e => e.year >= from && e.year <= to && e.importance >= 2 &&
+    (e.people.some(pid => d.rulers.includes(pid)) || e.data?.house === d.name));
+  $('#details').innerHTML = `
+    <h2>${esc(d.name)}</h2>
+    <p class="sub">Rulers of the ${linkSoc(d.societyId)} · ${from}–${d.ended ?? 'today'} (${to - from} years) · founded by ${linkPer(founder.id)}</p>
+    <h3>Reigns</h3>
+    <ul class="reigns">${reigns.map(r => `<li><span class="who">${linkPer(r.p.id)}</span>` +
+      `<span class="track" title="${r.from}–${r.to}"><span class="span role" style="left:${pct(r.from, from, to)};width:${pct(r.to, r.from, r.from + (to - from))}"></span></span></li>`).join('')}</ul>
+    <div class="track-ends"><span>${from}</span><span>${d.ended ?? `today (${sim.year})`}</span></div>
+    <h3>The house in history</h3>${eventList(events, 40)}`;
+  showTab('details');
+}
+
+/** A life on a time track: lifetime, time in office, and the events the person appears in */
+function personTimeline(p, events) {
+  const from = p.born, to = p.died ?? state.sim.year;
+  const role = p.roleSince != null ? `<span class="span role" style="left:${pct(p.roleSince, from, to)};width:${pct(to, p.roleSince, p.roleSince + (to - from))}" title="${p.role} from ${p.roleSince}"></span>` : '';
+  const dots = events.map(e => `<span class="dot" data-ev="${e.id}" style="left:${pct(e.year, from, to)}" title="${e.year}: ${esc(e.type.replace(/_/g, ' '))}"></span>`).join('');
+  return `<div class="track"><span class="span" style="left:0;width:100%;opacity:.35"></span>${role}${dots}</div>` +
+    `<div class="track-ends"><span>born ${from}</span><span>${p.died !== null ? `died ${p.died}` : `alive in ${state.sim.year}`}</span></div>`;
+}
+
+/** Download the chronicle exactly as shown (true history or the selected society's own), as Markdown */
+function exportChronicle() {
+  const sim = state.sim;
+  const levels = { 3: 'major events', 2: 'major and notable events', 1: 'all events' };
+  let title, lines;
+  const teller = state.voice === 'selected' && state.selected !== null ? society(state.selected) : null;
+  if (teller) {
+    const told = chronicleOf(sim, teller, plainSoc, PLAIN, state.t).filter(t => t.event.importance >= state.minImportance);
+    title = `The chronicle of the ${teller.name}, as they tell it`;
+    lines = told.map(t => `- **${t.form === 'legend' ? `c. ${t.year}` : t.year}** ${t.text}${t.form === 'legend' ? ' *(legend)*' : ''}`);
+    if (told.omitted) lines.push('', `*${told.omitted} events are left out of this chronicle.*`);
+  } else {
+    const list = filteredEvents().filter(e => e.year <= state.t);
+    title = state.onlySelected && state.selected !== null ? `The history of the ${society(state.selected).name}` : 'The history of the world';
+    lines = list.map(e => `- **${e.year}** ${NARRATE[e.type] ? NARRATE[e.type](e, plainSoc, PLAIN) : e.type}` +
+      (e.causes.length ? ` *(because of ${e.causes.map(c => c.key.replace(/_/g, ' ')).join(', ')})*` : ''));
+  }
+  const text = [`# ${title}`, '', `Civ Simul · seed ${state.seed} · years 0–${state.t} · ${levels[state.minImportance]}`, '', ...lines, ''].join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
+  a.download = `civ-simul-seed${state.seed}-${teller ? teller.name.toLowerCase() : 'history'}-year${state.t}.md`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+}
+
 /** A society's fleet, compared with the strongest in the world at the time */
 function fleetText(now, snap) {
   if (!now.navy) return 'none';
@@ -4393,6 +4559,8 @@ function showSociety(id) {
     <h3>Skills in year ${state.t} <span class="note">hover for what they do</span></h3><div class="chips">${skills || '—'}</div>
     <h3>Character today</h3><div class="bars">${traits}</div>
     ${children.length ? `<h3>Daughter societies</h3><div class="chips">${children.map(c => `<span class="chip">${linkSoc(c.id)} ${c.foundedYear}</span>`).join('')}</div>` : ''}
+    ${sim.dynasties.some(d => d.societyId === id) ? `<h3>Ruling houses</h3><ul>${sim.dynasties.filter(d => d.societyId === id).map(d =>
+      `<li>${linkDyn(d.id)} — ${d.founded}–${d.ended ?? 'today'}, ${d.rulers.length} ${d.rulers.length === 1 ? 'ruler' : 'rulers'}</li>`).join('')}</ul>` : ''}
     <h3>Notable people</h3>${people.length ? `<ul>${people.slice(0, 30).map(p =>
       `<li>${linkPer(p.id)} — ${p.role === 'ruler' ? `ruler ${p.roleSince}–${p.died ?? ''}` : `${ROLE_LABELS[p.role].toLowerCase()}, ${p.born}–${p.died ?? ''}`}</li>`).join('')}</ul>` : '<p class="hint">None recorded.</p>'}
     <h3>History</h3>${eventList(events, 60)}`;
@@ -4416,10 +4584,11 @@ function showPerson(id) {
     `${p.died !== null ? `, died ${p.died} ${deaths[p.death] || ''} (aged ${p.died - p.born})` : ' · still alive'}</p>
     <dl>
       ${p.role === 'ruler' ? `<dt>Reign</dt><dd>${p.roleSince}–${p.died ?? 'today'}</dd>` : ''}
-      ${dyn ? `<dt>Dynasty</dt><dd>${esc(dyn.name)} (${dyn.founded}–${dyn.ended ?? 'today'}, ${dyn.rulers.length} rulers)</dd>` : ''}
+      ${dyn ? `<dt>Dynasty</dt><dd>${linkDyn(dyn.id)} (${dyn.founded}–${dyn.ended ?? 'today'}, ${dyn.rulers.length} rulers)</dd>` : ''}
       ${t.wars ? `<dt>Wars</dt><dd>${t.wars} fought, ${t.won} won${t.conquests ? `, ${t.conquests} conquests` : ''}</dd>` : ''}
       ${t.discoveries ? `<dt>Discoveries</dt><dd>${t.discoveries}</dd>` : ''}
     </dl>
+    <h3>Life <span class="note">dots are events; click one</span></h3>${personTimeline(p, events)}
     <h3>Character</h3><div class="bars">${traits}</div>
     <h3>Appears in</h3>${eventList(events, 40)}`;
   showTab('details');
@@ -4474,7 +4643,10 @@ function setYear(t) {
 function renderAll(scroll = true) {
   if (!state.sim) return;
   $('#year-label').textContent = `Year ${state.t}`;
-  drawMap();
+  const tree = state.mode === 'lineage';
+  $('.map-frame').hidden = tree;
+  $('#lineage').hidden = !tree;
+  if (tree) renderLineage(); else drawMap();
   renderLegend();
   renderRanking();
   renderChronicle(scroll);
@@ -4499,11 +4671,12 @@ function togglePlay() {
 
 /** Clicks on names, events and list rows anywhere in the page */
 document.addEventListener('click', evt => {
-  const a = evt.target.closest('[data-soc], [data-per], [data-ev]');
+  const a = evt.target.closest('[data-soc], [data-per], [data-ev], [data-dyn]');
   if (!a || !state.sim) return;
   evt.preventDefault();
   if (a.dataset.soc) { select(+a.dataset.soc); showSociety(+a.dataset.soc); renderAll(false); }
   else if (a.dataset.per) showPerson(+a.dataset.per);
+  else if (a.dataset.dyn) showDynasty(+a.dataset.dyn);
   else if (a.dataset.ev) showEvent(+a.dataset.ev);
 });
 
@@ -4530,6 +4703,8 @@ document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click
 $('#importance').addEventListener('change', e => { state.minImportance = +e.target.value; state.filtered = null; state.limit = 250; renderChronicle(); });
 $('#only-selected').addEventListener('change', e => { state.onlySelected = e.target.checked; state.filtered = null; renderChronicle(); });
 $('#voice').addEventListener('change', e => { state.voice = e.target.value; renderChronicle(); });
+$('#export').addEventListener('click', () => state.sim && exportChronicle());
+window.addEventListener('resize', () => state.mode === 'lineage' && state.sim && renderLineage());
 $('#show-earlier').addEventListener('click', () => { state.limit += 500; renderChronicle(false); });
 $('#random-seed').addEventListener('click', () => { $('#seed').value = 1 + Math.floor(Math.random() * 99999); });
 $('#run-form').addEventListener('submit', e => { e.preventDefault(); run(+$('#seed').value || 1, +$('#years').value, +$('#continents').value); });

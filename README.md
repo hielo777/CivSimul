@@ -14,10 +14,12 @@ npm run view      # then open http://localhost:8080/viewer/
 
 The simulation runs in the page. Choose a seed and a length, then explore:
 - **Map modes:** political, faiths, trade, government, alliances and terrain. Hover a cell for details; click a society to follow it.
+- **Family tree:** every society that ever lived as a bar through time, each directly below the people it came from, with a mark for how it ended. Select a society to see its ancestors and descendants; the red line follows the timeline.
 - **Timeline:** scrub through history, or press ▶ or the space bar to play it. The arrow keys step 5 years.
 - **Chronicle:** shows major events by default (marked ◆), or notable ones, or everything. Tick "Only …" to follow the selected society.
-- **Details:** pages for societies, people and events. An event's page shows why it happened (its chain of causes), how each side tells it, and what it led to.
+- **Details:** pages for societies, people, ruling houses and events. An event's page shows why it happened (its chain of causes), how each side tells it, and what it led to. A person's page has a timeline of their life with the events they took part in; a ruling house's page shows each reign on a timeline.
 - **Told by:** switch the chronicle from the true history to the selected society's own chronicle (see *Biased chronicles*).
+- **Export chronicle:** downloads the chronicle exactly as shown (filters, year and teller) as a Markdown file.
 - The address bar keeps the seed (`#seed=42&years=1000`), so a link reopens the same world.
 
 `npm run build` writes `dist/civ-simul.html`, a single self-contained file that opens straight from disk and can be shared.
@@ -37,7 +39,7 @@ This runs many seeds in parallel and prints the mean, median and range of wars (
 ```
 node demo.js [seed] [years] [--tree] [--as=<society>]
 node demo.js 42 1000 --tree
-node demo.js 7 1000 --as=Thashme      # history as the Thashme tell it
+node demo.js 7 1000 --as=Qufi         # history as the Qufi tell it
 ```
 
 The same seed always gives the same history.

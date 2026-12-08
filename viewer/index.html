@@ -36,6 +36,7 @@
           <button data-mode="government">Government</button>
           <button data-mode="alliances">Alliances</button>
           <button data-mode="terrain">Terrain</button>
+          <button data-mode="lineage" title="Every society that ever lived, as a family tree through time">Family tree</button>
         </div>
         <div class="world-stats" id="world-stats"></div>
       </div>
@@ -43,6 +44,7 @@
         <canvas id="map"></canvas>
         <div id="tooltip" class="tooltip" hidden></div>
       </div>
+      <div id="lineage" class="lineage" hidden></div>
       <div class="timeline">
         <button id="play" title="Play (space)">▶</button>
         <input id="year" type="range" min="0" max="1000" step="5" value="1000">
@@ -78,6 +80,7 @@
             </select>
           </label>
         </div>
+        <div class="export-row"><button type="button" id="export" title="Download the chronicle as shown, as a Markdown file">Export chronicle ⤓</button></div>
         <p id="voice-note" class="voice-note" hidden></p>
         <button id="show-earlier" class="link" hidden>Show earlier events</button>
         <ol id="chronicle" class="chronicle"></ol>
