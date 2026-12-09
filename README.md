@@ -14,7 +14,7 @@ npm run view      # then open http://localhost:8080/viewer/
 
 The simulation runs in the page. Choose a seed and a length, then explore:
 - **Map modes:** political, faiths, trade, government, alliances and terrain. Hover a cell for details; click a society to follow it.
-- **Family tree:** every society that ever lived as a bar through time, each directly below the people it came from, with a mark for how it ended. Select a society to see its ancestors and descendants; the red line follows the timeline.
+- **Family tree:** every society that ever lived as a bar through time, each directly below the people it came from, with a mark for how it ended and a dashed curve to whoever took in its people. Select a society to see its ancestors and descendants; the red line follows the timeline.
 - **Timeline:** scrub through history, or press ▶ or the space bar to play it. The arrow keys step 5 years.
 - **Chronicle:** shows major events by default (marked ◆), or notable ones, or everything. Tick "Only …" to follow the selected society.
 - **Details:** pages for societies, people, ruling houses and events. An event's page shows why it happened (its chain of causes), how each side tells it, and what it led to. A person's page has a timeline of their life with the events they took part in; a ruling house's page shows each reign on a timeline.
@@ -33,6 +33,14 @@ node tools/balance.js --json > runs.json          # raw numbers per run
 ```
 
 This runs many seeds in parallel and prints the mean, median and range of wars (and wars, battles and raids at sea), conquests, secessions and famines per century, society lifespans, empire sizes, when key skills first appear, when the second continent is reached, and how societies end, governments, epidemics, collapses, alliances and unions, plus a wars-by-century curve and the same curve per 10 living societies (how warlike the world is, apart from how crowded). `TARGETS` at the top of `tools/balance.js` says what a healthy history looks like; metrics outside it are flagged. Use it to check any tuning change against many worlds instead of one.
+
+**Tests:**
+
+```
+npm test          # regression tests on 5 worlds, then a build check (about 15 s)
+```
+
+`tests/run.js` checks what no change may break: the same seed always gives the same history; every cell's owner lists the cell and the other way round; capitals lie inside their land; no negative or NaN numbers; ended societies hold nothing; causes always point back in time; and every event can be narrated and told by every society. How history *feels* is the balance report's job.
 
 **In the terminal:**
 
@@ -78,6 +86,7 @@ The same seed always gives the same history.
 | `serve.js` | Tiny local server for the viewer (`npm run view`) |
 | `build.js` | Bundles everything into `dist/civ-simul.html` (`npm run build`) |
 | `tools/balance.js` | Balancing report over many seeds (`npm run balance`) |
+| `tests/run.js` | Regression tests (`npm test`) |
 
 The modules are standard ES modules, so the same code can run in a browser later.
 
@@ -137,7 +146,7 @@ Peoples with ships can make war on anyone across the water, not just their land 
 - **Battle at sea.** If the defender (with its allies' fleets) has a real navy, the fleets meet first. A beaten fleet loses many more men, and a beaten invader never lands.
 - **Landing.** Once ashore, the armies fight as on land. A winner that wants land seizes a stretch of coast, which may become an overseas province. Otherwise it raids: it takes part of the granaries and some captives, then sails home. A small island people can be conquered outright.
 
-Overseas provinces lie far from the capital, so they are the first to break away when unrest leads to secession. In the viewer, a society's page shows its fleet compared with the strongest in the world.
+Overseas provinces lie far from the capital, so they are the first to break away when unrest leads to secession, unless the realm rules the waves: the stronger its fleet against the strongest in the world, the likelier unrest breaks out on the home landmass instead. In the viewer, a society's page shows its fleet compared with the strongest in the world.
 
 ## Governments (`src/orderTypes.js`, `src/orders.js`)
 
@@ -191,7 +200,7 @@ The chronicle is the true history. Each society also has **its own account** of 
 - **Names.** Other peoples are allied, kindred, treacherous, heathen or barbarian, depending on alliances, kinship, grudges, faith and way of life.
 - **Silence.** Some defeats, lost provinces, famines and forgotten skills are simply left out, more often by proud peoples: martial cultures, empires and military regimes boast most, republics and literate peoples least.
 
-Accounts are made when the history is read, from the teller's current state, and the same teller always tells an event the same way. They don't change the simulation. In the viewer, choose **Told by → The selected society**, or open any event to compare each side's version.
+Accounts are made when the history is read, and the same teller always tells an event the same way; they don't change the simulation. In the viewer a society tells its history **as it would have in the year on the timeline**: with that year's faith, government, ruling house and allies (a house that falls later is not yet "the usurpers"). Choose **Told by → The selected society**, or open any event to compare each side's version. In code, pass an `asOf` to `chronicleOf`; without one, a society speaks as it stands at the end of the run.
 
 ## The yearly loop (`src/sim.js`)
 
@@ -199,5 +208,5 @@ Accounts are made when the history is read, from the teller's current state, and
 2. For each society: capacity and pressure, granaries, births and deaths, famine, discovery, loss of skills, settling, migration, expansion or splitting, happiness and unrest.
 3. Trade between neighbours, by land and by sea. Then epidemics: outbreaks, deaths, spread along borders and trade routes.
 4. Notable individuals: ageing and death, succession, new prophets, trendsetters and rebels, spread of faiths. Then governments: legitimacy drifts, great realms may collapse, and orders may change. Then peaceful unions (inherited crowns, federations, joining by consent). Then diplomacy: trust grows or fades, and alliances form and break.
-5. Contact and war between neighbours, and across the sea for peoples with fleets. Wars start from grudges, land hunger (a crowded land), ambition, martial culture and faith, held back by kinship, trust, war weariness and a 10–25-year truce after each war.
+5. Contact and war between neighbours, and across the sea for peoples with fleets. Wars start from grudges, land hunger (a land past full), ambition, martial culture and faith, held back by kinship, trust, war weariness and a 10–25-year truce after each war.
 6. Relations fade: kinship over generations, grudges over decades.

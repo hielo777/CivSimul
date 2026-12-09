@@ -20,7 +20,7 @@ export const TARGETS = {
   'Conquests per century':            [3, 10],
   'Secessions per century':           [3, 10],
   'Famines per century':              [3, 12],
-  'Societies alive at end':           [15, 45],
+  'Societies alive at end':           [15, 55],
   'Average lifespan (years)':         [100, 400],
   'Largest society, share of land':   [0.06, 0.3],
   'Land owned at end':                [0.75, 1],

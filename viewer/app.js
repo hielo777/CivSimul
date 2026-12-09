@@ -383,7 +383,8 @@ function renderLegend() {
       '<span>Trade spreads skills, builds trust and adds food security.</span>';
   } else if (state.mode === 'lineage') {
     el.innerHTML = '<div>Each bar is a society, from its founding to its end; lines join daughters to the people they came from. ' +
-      'End marks: <b style="color:#a33">●</b> conquered, <b style="color:#b8902a">●</b> united, <b style="color:#777">●</b> dissolved or died out. ' +
+      'End marks: <b style="color:#a33">●</b> conquered, <b style="color:#b8902a">●</b> united, <b style="color:#777">●</b> dissolved or died out; ' +
+      'dashed curves lead to whoever took in their people. ' +
       'The red line is the year on the timeline. Click a society to see its own line.</div>';
   } else {
     el.innerHTML = '<span>Colours are societies; black dots are capitals; red hatching = epidemic. Click a society to follow it.</span>';
@@ -409,6 +410,18 @@ function filteredEvents() {
   return state.filtered;
 }
 
+/**
+ * How a society stood in the year being viewed, so it tells its history as it would have then:
+ * with that year's faith, government, ruler and allies (perspective.js, asOf).
+ * A society that had already ended speaks as it was at its end.
+ */
+function asOfView(s) {
+  const snap = snapAt(state.t), now = snap.soc.get(s.id);
+  const stateOf = id => snap.soc.get(id) || null;
+  if (!now) return { year: Math.min(state.t, s.endedYear ?? state.t), stateOf: id => (id === s.id ? s : stateOf(id)) };
+  return { year: state.t, faithId: now.faithId, order: now.order, rulerId: now.rulerId, stateOf };
+}
+
 /** The selected society's own chronicle: legends, partisan records, and what it leaves out (perspective.js) */
 function renderTold(scroll) {
   const note = $('#voice-note');
@@ -416,10 +429,10 @@ function renderTold(scroll) {
   note.hidden = false;
   $('#show-earlier').hidden = true;
   if (!s) { note.textContent = 'Select a society to read its own chronicle.'; $('#chronicle').innerHTML = ''; return; }
-  const all = chronicleOf(state.sim, s, linkSoc, X, state.t);
+  const all = chronicleOf(state.sim, s, linkSoc, X, state.t, asOfView(s));
   const list = all.filter(t => t.event.importance >= state.minImportance);
   const legends = list.filter(t => t.form === 'legend').length;
-  note.innerHTML = `History as the ${linkSoc(s.id)} tell it: ${list.length} entries, ${legends} of them legends from before they could write` +
+  note.innerHTML = `History as the ${linkSoc(s.id)} tell it in year ${asOfView(s).year}: ${list.length} entries, ${legends} of them legends from before they could write` +
     `${all.omitted ? `; ${all.omitted} events they would rather forget are left out` : ''}. Pick “The true history” to compare.`;
   $('#chronicle').innerHTML = list.slice(-state.limit).map(t =>
     `<li class="imp${t.event.importance} ${t.form}${state.focusEvent === t.event ? ' on' : ''}" data-ev="${t.event.id}">` +
@@ -508,6 +521,18 @@ function renderLineage() {
     svg += `<line x1="${x(s.foundedYear)}" x2="${x(s.foundedYear)}" y1="${y1}" y2="${y2}"${line.size && !(line.has(s.id) && line.has(s.parentId)) ? ' opacity="0.2"' : ''}/>`;
   }
   svg += '</g>';
+  // Where a society's people went when it ended: a dashed link to whoever absorbed them
+  svg += '<g stroke-width="1" stroke-dasharray="2 3" fill="none">';
+  for (const s of rows) {
+    if (!s.extinct || !index.has(s.id)) continue;
+    for (const to of s.successorIds) {
+      if (!index.has(to) || to === s.parentId) continue;
+      const xe = x(s.endedYear), y1 = TOP + index.get(s.id) * ROW + 10, y2 = TOP + index.get(to) * ROW + 10;
+      const shown = !line.size || line.has(s.id) || line.has(to);
+      svg += `<path d="M${xe} ${y1} C${xe + 14} ${y1}, ${xe + 14} ${y2}, ${xe} ${y2}" stroke="${fateColour[s.fate] || '#777'}" opacity="${shown ? 0.55 : 0.08}"/>`;
+    }
+  }
+  svg += '</g>';
   for (const [i, s] of rows.entries()) {
     const y = TOP + i * ROW, x1 = x(s.foundedYear), x2 = Math.max(x1 + 2, x(end(s)));
     const tip = `${s.name}: ${s.foundedYear}–${s.extinct ? `${s.endedYear} (${FATES[s.fate] || 'ended'})` : 'today'}`;
@@ -573,7 +598,7 @@ function exportChronicle() {
   let title, lines;
   const teller = state.voice === 'selected' && state.selected !== null ? society(state.selected) : null;
   if (teller) {
-    const told = chronicleOf(sim, teller, plainSoc, PLAIN, state.t).filter(t => t.event.importance >= state.minImportance);
+    const told = chronicleOf(sim, teller, plainSoc, PLAIN, state.t, asOfView(teller)).filter(t => t.event.importance >= state.minImportance);
     title = `The chronicle of the ${teller.name}, as they tell it`;
     lines = told.map(t => `- **${t.form === 'legend' ? `c. ${t.year}` : t.year}** ${t.text}${t.form === 'legend' ? ' *(legend)*' : ''}`);
     if (told.omitted) lines.push('', `*${told.omitted} events are left out of this chronicle.*`);
@@ -687,7 +712,7 @@ function showPerson(id) {
 
 /** Each society involved tells the event its own way, or leaves it out */
 function accountsHtml(e) {
-  const accounts = accountsOf(state.sim, e, linkSoc, X);
+  const accounts = accountsOf(state.sim, e, linkSoc, X, asOfView);
   if (!accounts.length) return '<p class="hint">No one else tells it.</p>';
   return `<ul class="accounts">${accounts.map(({ society: s, told }) =>
     `<li><span class="who">The ${linkSoc(s.id)}${told?.form === 'legend' ? ', in legend' : told ? ', in their records' : ''}</span>` +

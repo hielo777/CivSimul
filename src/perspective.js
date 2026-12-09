@@ -11,14 +11,23 @@
  *  - How biased a people is depends on its character and government: martial peoples, empires and
  *    military regimes boast most; republics and literate peoples least.
  *
- * Nothing here changes the simulation: accounts are made when the history is read, from the
- * teller's state at that time, and are deterministic (the same teller always tells an event the
- * same way).
+ * Nothing here changes the simulation: accounts are made when the history is read, and are
+ * deterministic (the same teller always tells an event the same way). By default a society tells
+ * its history as it stands at the end of the run; pass `asOf` to hear it as it was told in an
+ * earlier year — with the faith, government and ruling house of that time, and that year's allies.
+ *
+ * @typedef {Object} AsOf
+ * @property {number} year
+ * @property {number|null} [faithId]   the teller's faith then
+ * @property {string} [order]          its form of government then
+ * @property {number|null} [rulerId]   its ruler then
+ * @property {(id:number) => ({faithId:number|null, lifestyle:string}|null|undefined)} [stateOf]
+ *           how another society stood then (null if it didn't exist)
  */
 import { NARRATE } from './narrate.js';
 import { TECH } from './tech.js';
 import { byId, clamp01, listNames } from './util.js';
-import { allianceBetween, getRelation, grievanceOf } from './relations.js';
+import { getRelation, grievanceOf } from './relations.js';
 import { personById } from './individuals.js';
 
 /** A stable pseudo-random number in [0, 1) for this teller, event and purpose */
@@ -40,18 +49,26 @@ export function lineage(sim, s) {
 const keeperAt = (chain, year) => chain.find(c => c.foundedYear <= year) || chain[chain.length - 1];
 
 /** How a society tells its history: who "we" are, how proud, which faith and which ruling house */
-export function voiceOf(sim, teller) {
+export function voiceOf(sim, teller, asOf = null) {
   const chain = lineage(sim, teller);
-  const type = teller.order?.type;
+  const type = asOf?.order ?? teller.order?.type;
   const pride = { empire: 0.2, military: 0.25, theocracy: 0.1, monarchy: 0.05, republic: -0.15 }[type] || 0;
-  const ruler = teller.rulerId ? personById(sim, teller.rulerId) : null;
+  const rulerId = asOf && asOf.rulerId !== undefined ? asOf.rulerId : teller.rulerId;
+  const ruler = rulerId ? personById(sim, rulerId) : null;
   return {
     teller, chain, ids: new Set(chain.map(c => c.id)),
     bias: clamp01(0.3 + teller.traits.martial * 0.45 + pride - (teller.knowledge.writing ? 0.1 : 0)),
-    pious: teller.traits.pious, faithId: teller.faithId,
+    pious: teller.traits.pious,
+    faithId: asOf && asOf.faithId !== undefined ? asOf.faithId : teller.faithId,
     dynastyId: ruler?.dynastyId ?? null, order: type,
+    year: asOf?.year ?? sim.year,
+    stateOf: asOf?.stateOf ?? (id => { const o = byId(sim, id); return o && !o.extinct ? o : null; }),
   };
 }
+
+/** Were these two allied in that year? */
+const alliedIn = (sim, a, b, year) => (sim.alliances || []).some(x =>
+  ((x.a === a && x.b === b) || (x.a === b && x.b === a)) && x.since <= year && (x.ended === null || x.ended > year));
 
 /** Does this event belong in the teller's chronicle? */
 function concerns(v, e) {
@@ -87,7 +104,7 @@ export function tellAs(sim, v, e, n, x) {
   const written = keeper.memory?.literateSince != null && keeper.memory.literateSince <= e.year;
   const r = salt => roll(v.teller.id, e.id, salt);
   // Legends: numbers grow with age (up to ×3), years blur to the decade or the half-century
-  const age = sim.year - e.year;
+  const age = v.year - e.year;
   const ev = written ? e : { ...e, data: swell(e.data, 1.4 + Math.min(1.6, age / 300) + r(1)) };
   const year = written ? e.year : Math.round(e.year / (age > 300 ? 50 : 10)) * (age > 300 ? 50 : 10);
   const us = id => v.ids.has(id) && keeperAt(v.chain, e.year).id === id;
@@ -96,17 +113,17 @@ export function tellAs(sim, v, e, n, x) {
   // Names of others carry the teller's feelings about them
   const N = id => {
     if (ancestors(id)) return n(id);
-    const o = byId(sim, id);
+    const o = v.stateOf(id) || byId(sim, id); // as they were in the telling year, if known
     if (!o) return n(id);
     const rel = getRelation(sim, v.teller.id, id);
     let adj = '';
     const grudge = rel ? grievanceOf(rel, v.teller.id) : 0;
-    if (!o.extinct && allianceBetween(sim, v.teller.id, id)) adj = 'allied';
+    if (alliedIn(sim, v.teller.id, id, v.year)) adj = 'allied';
     else if (rel && rel.kinship > 0.5) adj = 'kindred';
     else if (grudge > 0.25) adj = 'treacherous';
     // Other faiths are "heathen" to the devout, and to anyone they have a quarrel with
     else if (o.faithId && v.faithId && o.faithId !== v.faithId && (v.pious > 0.7 || (v.pious > 0.45 && grudge > 0.1))) adj = 'heathen';
-    else if (o.lifestyle === 'nomadic' && v.teller.lifestyle === 'settled') adj = 'barbarian';
+    else if (o.lifestyle === 'nomadic' && (v.stateOf(v.teller.id) || v.teller).lifestyle === 'settled') adj = 'barbarian';
     return adj ? `${adj} ${n(id)}` : n(id);
   };
   const out = text => (text ? { text, form: written ? 'record' : 'legend', year } : null);
@@ -255,8 +272,8 @@ export function tellAs(sim, v, e, n, x) {
  * The teller's whole chronicle up to `until`, in order.
  * @returns {{event:HistoryEvent, text:string, form:'record'|'legend', year:number}[]}  plus .omitted (count)
  */
-export function chronicleOf(sim, teller, n, x, until = sim.year) {
-  const v = voiceOf(sim, teller);
+export function chronicleOf(sim, teller, n, x, until = sim.year, asOf = null) {
+  const v = voiceOf(sim, teller, asOf);
   const out = [];
   let omitted = 0;
   for (const e of sim.chronicle.events) {
@@ -269,13 +286,14 @@ export function chronicleOf(sim, teller, n, x, until = sim.year) {
   return out;
 }
 
-/** Every actor's account of one event, for comparing versions side by side */
-export function accountsOf(sim, e, n, x) {
+/** Every actor's account of one event, for comparing versions side by side.
+ *  `asOfFor(society)` may give each teller's state at the time of telling. */
+export function accountsOf(sim, e, n, x, asOfFor = null) {
   const out = [];
   for (const id of new Set(e.actors)) {
     const s = byId(sim, id);
     if (!s) continue;
-    const told = tellAs(sim, voiceOf(sim, s), e, n, x);
+    const told = tellAs(sim, voiceOf(sim, s, asOfFor ? asOfFor(s) : null), e, n, x);
     out.push({ society: s, told });
   }
   return out;

@@ -43,9 +43,10 @@ export function conflictPhase(sim) {
       const backing = alliesOf(sim, d).filter(x => x.id !== a.id).reduce((sum, x) => sum + 0.6 * militaryStrength(x), 0);
       const grudge = grievanceOf(rel, a.id);
       // Land hunger: a crowded people covets its neighbours' land (growing stronger as it nears starvation)
-      const hungry = Math.max(0, a.stats.pressure - 0.92);
+      // (living at the limit is normal; only a land past full makes neighbours' fields look worth a war)
+      const hungry = Math.max(0, a.stats.pressure - 0.97);
       let p = 0.0005 + a.traits.martial * 0.004 + grudge * 0.02 +
-              Math.min(0.012, hungry * 0.1) + (a.happiness < 0.4 ? 0.004 : 0);
+              Math.min(0.012, hungry * 0.12) + (a.happiness < 0.4 ? 0.004 : 0);
       // Sea powers fight over the sea lanes: rich, mercantile seafarers are tempting prey and rivals
       const rivals = bySea && d.knowledge.sailing && a.traits.mercantile > 0.35 && a.traits.seafaring > 0.4;
       if (bySea) p = p * 0.5 + (rivals ? 0.0015 * a.traits.mercantile : 0) + 0.001 * a.traits.seafaring * a.traits.martial;

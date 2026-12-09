@@ -2,7 +2,7 @@
 import { orderOf, newOrder, adjustLegitimacy } from './orderTypes.js';
 import { clamp01 } from './util.js';
 import { dist, neighbors } from './world.js';
-import { territoryCells, totalPopulation } from './society.js';
+import { navalStrength, territoryCells, totalPopulation } from './society.js';
 import { endSociety, getRelation, grievanceOf, learnFrom, movePeople, recentTroubles, spawnChild, treeKinship } from './relations.js';
 import { trySplit } from './growth.js';
 import { createIndividual, enthrone, livingWith } from './individuals.js';
@@ -15,7 +15,7 @@ export function updateHappiness(s, mood = 0) {
   // Writing (records, administration) lets a state hold twice as much land before it strains
   const admin = s.knowledge.writing ? 0.5 : 1;
   const overextension = s.lifestyle === 'settled'
-    ? Math.min(0.25, Math.max(0, s.territory.length - 10) * 0.008 * admin * orderOf(s).admin) : 0;
+    ? Math.min(0.3, Math.max(0, s.territory.length - 10) * 0.011 * admin * orderOf(s).admin) : 0;
   const crowding = Math.max(0, Math.log10(Math.max(totalPopulation(s), 1)) - 3) * 0.08;
   const target = clamp01(0.8 - hunger - s.stats.shock - overextension - crowding + (s.traits.egalitarian - 0.5) * 0.1 + mood);
   s.happiness += (target - s.happiness) * 0.15;
@@ -66,7 +66,16 @@ export function secede(sim, s, causes, people = []) {
   const capital = world.cells[s.capital];
   const cells = territoryCells(s, world);
   const n = Math.max(1, Math.floor(cells.length * (0.3 + rng() * 0.2)));
-  const seed = cells.reduce((a, b) => (dist(b, capital) > dist(a, capital) ? b : a));
+  let pool = cells;
+  // Sea power holds an overseas empire together: the stronger the fleet (against the strongest in
+  // the world), the likelier the unrest breaks out on the home landmass instead of across the water
+  const home = cells.filter(c => c.landmass === capital.landmass && c.id !== s.capital);
+  if (home.length >= 3 && home.length < cells.length - 1) {
+    const fleet = navalStrength(s, world);
+    const best = Math.max(1, ...sim.societies.filter(x => !x.extinct).map(x => navalStrength(x, world)));
+    if (rng() < Math.min(0.85, fleet / best)) pool = home;
+  }
+  const seed = pool.reduce((a, b) => (dist(b, capital) > dist(a, capital) ? b : a));
   // Grow a connected block from the far seed, never taking the capital
   const owned = new Set(s.territory);
   const taken = [seed];

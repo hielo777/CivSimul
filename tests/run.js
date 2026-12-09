@@ -1,0 +1,90 @@
+/**
+ * Regression tests: npm test
+ *
+ * Checks the things a tuning change must never break, on a handful of short worlds:
+ *  - determinism: the same seed gives exactly the same history
+ *  - invariants, checked every 25 years: every cell's owner lists the cell and vice versa,
+ *    capitals lie inside their society's land, no negative or NaN numbers, ended societies own nothing
+ *  - the chronicle: event ids in order, causes point back in time, every event can be narrated,
+ *    and every society can tell its own history (perspective.js)
+ *  - importance scores are 0–3
+ * Balance (how history feels) is checked separately by tools/balance.js.
+ */
+import {
+  createSim, step, NARRATE, annotateImportance, chronicleOf, accountsOf, fullName, personById, totalPopulation,
+} from '../index.js';
+
+const SEEDS = [1, 2, 3, 7, 42];
+const YEARS = 600;
+let failures = 0, checks = 0;
+const fail = (seed, msg) => { failures++; if (failures <= 30) console.log(`  ✗ seed ${seed}: ${msg}`); };
+const check = (cond, seed, msg) => { checks++; if (!cond) fail(seed, msg()); };
+
+/** A compact fingerprint of a whole history */
+function fingerprint(sim) {
+  let h = 2166136261;
+  const add = s => { for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); };
+  for (const e of sim.chronicle.events) add(`${e.year}|${e.type}|${e.actors.join(',')}|${JSON.stringify(e.data)}`);
+  for (const s of sim.societies) add(`${s.id}:${Math.round(totalPopulation(s))}:${s.territory.length}`);
+  return (h >>> 0).toString(16);
+}
+
+function invariants(sim, seed) {
+  const { world } = sim;
+  for (const s of sim.societies) {
+    const where = `year ${sim.year}, ${s.name} (${s.id})`;
+    if (s.extinct) { check(s.territory.length === 0, seed, () => `${where}: ended but still holds land`); continue; }
+    check(s.territory.length > 0, seed, () => `${where}: alive with no land`);
+    check(new Set(s.territory).size === s.territory.length, seed, () => `${where}: a cell is listed twice`);
+    for (const id of s.territory) check(world.cells[id].ownerId === s.id, seed, () => `${where}: holds cell ${id} owned by ${world.cells[id].ownerId}`);
+    check(s.territory.includes(s.capital), seed, () => `${where}: capital ${s.capital} outside its land`);
+    for (const sex of ['female', 'male']) {
+      check(s.cohorts[sex].every(n => Number.isFinite(n) && n >= -1e-9), seed, () => `${where}: bad ${sex} cohort ${s.cohorts[sex].join(',')}`);
+    }
+    for (const [k, v] of Object.entries(s.stats)) {
+      if (typeof v === 'number') check(Number.isFinite(v), seed, () => `${where}: stats.${k} = ${v}`);
+    }
+    check(s.stats.stores >= -1e-6, seed, () => `${where}: negative stores ${s.stats.stores}`);
+    check(s.happiness >= 0 && s.happiness <= 1, seed, () => `${where}: happiness ${s.happiness}`);
+  }
+  for (const c of world.cells) {
+    if (c.ownerId === null) continue;
+    const o = sim.societies.find(s => s.id === c.ownerId);
+    check(o && !o.extinct && o.territory.includes(c.id), seed, () => `year ${sim.year}: cell ${c.id} owned by ${c.ownerId}, which doesn't list it`);
+  }
+}
+
+function chronicleChecks(sim, seed) {
+  const n = id => sim.societies.find(s => s.id === id)?.name ?? (fail(seed, `unknown society ${id}`), '?');
+  const x = { p: id => fullName(personById(sim, id)), f: id => sim.faiths[id - 1].name,
+              e: id => sim.epidemics[id - 1].name };
+  annotateImportance(sim.chronicle);
+  sim.chronicle.events.forEach((e, i) => {
+    check(e.id === i + 1, seed, () => `event ${e.id} out of order`);
+    check(e.importance >= 0 && e.importance <= 3, seed, () => `event ${e.id} importance ${e.importance}`);
+    for (const c of e.causes) if (c.kind === 'event') check(c.eventId < e.id, seed, () => `event ${e.id} cites a later event ${c.eventId}`);
+    let text = '';
+    try { text = NARRATE[e.type](e, n, x); } catch (err) { fail(seed, `narrating ${e.type} #${e.id}: ${err.message}`); }
+    check(text && !/undefined|NaN/.test(text), seed, () => `narration of ${e.type} #${e.id}: "${text}"`);
+    try { accountsOf(sim, e, n, x); } catch (err) { fail(seed, `accounts of ${e.type} #${e.id}: ${err.message}`); }
+  });
+  for (const s of sim.societies) {
+    try {
+      for (const t of chronicleOf(sim, s, n, x)) check(!/undefined|NaN|null/.test(t.text), seed, () => `${s.name} tells ${t.event.type}: "${t.text}"`);
+    } catch (err) { fail(seed, `${s.name}'s chronicle: ${err.message}`); }
+  }
+}
+
+const t0 = Date.now();
+for (const seed of SEEDS) {
+  const sim = createSim(seed);
+  for (let y = 0; y < YEARS; y += 25) { step(sim, 25); invariants(sim, seed); }
+  const print = fingerprint(sim); // before chronicleChecks, which annotates events
+  const again = createSim(seed);
+  step(again, YEARS);
+  check(print === fingerprint(again), seed, () => 'not deterministic: two runs of the same seed differ');
+  chronicleChecks(sim, seed);
+  console.log(`  seed ${seed}: ${sim.chronicle.events.length} events, ${sim.societies.length} societies`);
+}
+console.log(`\n${checks.toLocaleString('en-US')} checks, ${failures} failed  [${((Date.now() - t0) / 1000).toFixed(0)} s]`);
+process.exit(failures ? 1 : 0);

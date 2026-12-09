@@ -2084,9 +2084,10 @@ function conflictPhase(sim) {
       const backing = alliesOf(sim, d).filter(x => x.id !== a.id).reduce((sum, x) => sum + 0.6 * militaryStrength(x), 0);
       const grudge = grievanceOf(rel, a.id);
       // Land hunger: a crowded people covets its neighbours' land (growing stronger as it nears starvation)
-      const hungry = Math.max(0, a.stats.pressure - 0.92);
+      // (living at the limit is normal; only a land past full makes neighbours' fields look worth a war)
+      const hungry = Math.max(0, a.stats.pressure - 0.97);
       let p = 0.0005 + a.traits.martial * 0.004 + grudge * 0.02 +
-              Math.min(0.012, hungry * 0.1) + (a.happiness < 0.4 ? 0.004 : 0);
+              Math.min(0.012, hungry * 0.12) + (a.happiness < 0.4 ? 0.004 : 0);
       // Sea powers fight over the sea lanes: rich, mercantile seafarers are tempting prey and rivals
       const rivals = bySea && d.knowledge.sailing && a.traits.mercantile > 0.35 && a.traits.seafaring > 0.4;
       if (bySea) p = p * 0.5 + (rivals ? 0.0015 * a.traits.mercantile : 0) + 0.001 * a.traits.seafaring * a.traits.martial;
@@ -2842,7 +2843,7 @@ const __src_unrest_js = (() => {
 const { orderOf, newOrder, adjustLegitimacy } = __src_orderTypes_js;
 const { clamp01 } = __src_util_js;
 const { dist, neighbors } = __src_world_js;
-const { territoryCells, totalPopulation } = __src_society_js;
+const { navalStrength, territoryCells, totalPopulation } = __src_society_js;
 const { endSociety, getRelation, grievanceOf, learnFrom, movePeople, recentTroubles, spawnChild, treeKinship } = __src_relations_js;
 const { trySplit } = __src_growth_js;
 const { createIndividual, enthrone, livingWith } = __src_individuals_js;
@@ -2855,7 +2856,7 @@ function updateHappiness(s, mood = 0) {
   // Writing (records, administration) lets a state hold twice as much land before it strains
   const admin = s.knowledge.writing ? 0.5 : 1;
   const overextension = s.lifestyle === 'settled'
-    ? Math.min(0.25, Math.max(0, s.territory.length - 10) * 0.008 * admin * orderOf(s).admin) : 0;
+    ? Math.min(0.3, Math.max(0, s.territory.length - 10) * 0.011 * admin * orderOf(s).admin) : 0;
   const crowding = Math.max(0, Math.log10(Math.max(totalPopulation(s), 1)) - 3) * 0.08;
   const target = clamp01(0.8 - hunger - s.stats.shock - overextension - crowding + (s.traits.egalitarian - 0.5) * 0.1 + mood);
   s.happiness += (target - s.happiness) * 0.15;
@@ -2906,7 +2907,16 @@ function secede(sim, s, causes, people = []) {
   const capital = world.cells[s.capital];
   const cells = territoryCells(s, world);
   const n = Math.max(1, Math.floor(cells.length * (0.3 + rng() * 0.2)));
-  const seed = cells.reduce((a, b) => (dist(b, capital) > dist(a, capital) ? b : a));
+  let pool = cells;
+  // Sea power holds an overseas empire together: the stronger the fleet (against the strongest in
+  // the world), the likelier the unrest breaks out on the home landmass instead of across the water
+  const home = cells.filter(c => c.landmass === capital.landmass && c.id !== s.capital);
+  if (home.length >= 3 && home.length < cells.length - 1) {
+    const fleet = navalStrength(s, world);
+    const best = Math.max(1, ...sim.societies.filter(x => !x.extinct).map(x => navalStrength(x, world)));
+    if (rng() < Math.min(0.85, fleet / best)) pool = home;
+  }
+  const seed = pool.reduce((a, b) => (dist(b, capital) > dist(a, capital) ? b : a));
   // Grow a connected block from the far seed, never taking the capital
   const owned = new Set(s.territory);
   const taken = [seed];
@@ -3174,14 +3184,23 @@ const __src_perspective_js = (() => {
  *  - How biased a people is depends on its character and government: martial peoples, empires and
  *    military regimes boast most; republics and literate peoples least.
  *
- * Nothing here changes the simulation: accounts are made when the history is read, from the
- * teller's state at that time, and are deterministic (the same teller always tells an event the
- * same way).
+ * Nothing here changes the simulation: accounts are made when the history is read, and are
+ * deterministic (the same teller always tells an event the same way). By default a society tells
+ * its history as it stands at the end of the run; pass `asOf` to hear it as it was told in an
+ * earlier year — with the faith, government and ruling house of that time, and that year's allies.
+ *
+ * @typedef {Object} AsOf
+ * @property {number} year
+ * @property {number|null} [faithId]   the teller's faith then
+ * @property {string} [order]          its form of government then
+ * @property {number|null} [rulerId]   its ruler then
+ * @property {(id:number) => ({faithId:number|null, lifestyle:string}|null|undefined)} [stateOf]
+ *           how another society stood then (null if it didn't exist)
  */
 const { NARRATE } = __src_narrate_js;
 const { TECH } = __src_tech_js;
 const { byId, clamp01, listNames } = __src_util_js;
-const { allianceBetween, getRelation, grievanceOf } = __src_relations_js;
+const { getRelation, grievanceOf } = __src_relations_js;
 const { personById } = __src_individuals_js;
 
 /** A stable pseudo-random number in [0, 1) for this teller, event and purpose */
@@ -3203,18 +3222,26 @@ function lineage(sim, s) {
 const keeperAt = (chain, year) => chain.find(c => c.foundedYear <= year) || chain[chain.length - 1];
 
 /** How a society tells its history: who "we" are, how proud, which faith and which ruling house */
-function voiceOf(sim, teller) {
+function voiceOf(sim, teller, asOf = null) {
   const chain = lineage(sim, teller);
-  const type = teller.order?.type;
+  const type = asOf?.order ?? teller.order?.type;
   const pride = { empire: 0.2, military: 0.25, theocracy: 0.1, monarchy: 0.05, republic: -0.15 }[type] || 0;
-  const ruler = teller.rulerId ? personById(sim, teller.rulerId) : null;
+  const rulerId = asOf && asOf.rulerId !== undefined ? asOf.rulerId : teller.rulerId;
+  const ruler = rulerId ? personById(sim, rulerId) : null;
   return {
     teller, chain, ids: new Set(chain.map(c => c.id)),
     bias: clamp01(0.3 + teller.traits.martial * 0.45 + pride - (teller.knowledge.writing ? 0.1 : 0)),
-    pious: teller.traits.pious, faithId: teller.faithId,
+    pious: teller.traits.pious,
+    faithId: asOf && asOf.faithId !== undefined ? asOf.faithId : teller.faithId,
     dynastyId: ruler?.dynastyId ?? null, order: type,
+    year: asOf?.year ?? sim.year,
+    stateOf: asOf?.stateOf ?? (id => { const o = byId(sim, id); return o && !o.extinct ? o : null; }),
   };
 }
+
+/** Were these two allied in that year? */
+const alliedIn = (sim, a, b, year) => (sim.alliances || []).some(x =>
+  ((x.a === a && x.b === b) || (x.a === b && x.b === a)) && x.since <= year && (x.ended === null || x.ended > year));
 
 /** Does this event belong in the teller's chronicle? */
 function concerns(v, e) {
@@ -3250,7 +3277,7 @@ function tellAs(sim, v, e, n, x) {
   const written = keeper.memory?.literateSince != null && keeper.memory.literateSince <= e.year;
   const r = salt => roll(v.teller.id, e.id, salt);
   // Legends: numbers grow with age (up to ×3), years blur to the decade or the half-century
-  const age = sim.year - e.year;
+  const age = v.year - e.year;
   const ev = written ? e : { ...e, data: swell(e.data, 1.4 + Math.min(1.6, age / 300) + r(1)) };
   const year = written ? e.year : Math.round(e.year / (age > 300 ? 50 : 10)) * (age > 300 ? 50 : 10);
   const us = id => v.ids.has(id) && keeperAt(v.chain, e.year).id === id;
@@ -3259,17 +3286,17 @@ function tellAs(sim, v, e, n, x) {
   // Names of others carry the teller's feelings about them
   const N = id => {
     if (ancestors(id)) return n(id);
-    const o = byId(sim, id);
+    const o = v.stateOf(id) || byId(sim, id); // as they were in the telling year, if known
     if (!o) return n(id);
     const rel = getRelation(sim, v.teller.id, id);
     let adj = '';
     const grudge = rel ? grievanceOf(rel, v.teller.id) : 0;
-    if (!o.extinct && allianceBetween(sim, v.teller.id, id)) adj = 'allied';
+    if (alliedIn(sim, v.teller.id, id, v.year)) adj = 'allied';
     else if (rel && rel.kinship > 0.5) adj = 'kindred';
     else if (grudge > 0.25) adj = 'treacherous';
     // Other faiths are "heathen" to the devout, and to anyone they have a quarrel with
     else if (o.faithId && v.faithId && o.faithId !== v.faithId && (v.pious > 0.7 || (v.pious > 0.45 && grudge > 0.1))) adj = 'heathen';
-    else if (o.lifestyle === 'nomadic' && v.teller.lifestyle === 'settled') adj = 'barbarian';
+    else if (o.lifestyle === 'nomadic' && (v.stateOf(v.teller.id) || v.teller).lifestyle === 'settled') adj = 'barbarian';
     return adj ? `${adj} ${n(id)}` : n(id);
   };
   const out = text => (text ? { text, form: written ? 'record' : 'legend', year } : null);
@@ -3418,8 +3445,8 @@ function tellAs(sim, v, e, n, x) {
  * The teller's whole chronicle up to `until`, in order.
  * @returns {{event:HistoryEvent, text:string, form:'record'|'legend', year:number}[]}  plus .omitted (count)
  */
-function chronicleOf(sim, teller, n, x, until = sim.year) {
-  const v = voiceOf(sim, teller);
+function chronicleOf(sim, teller, n, x, until = sim.year, asOf = null) {
+  const v = voiceOf(sim, teller, asOf);
   const out = [];
   let omitted = 0;
   for (const e of sim.chronicle.events) {
@@ -3432,13 +3459,14 @@ function chronicleOf(sim, teller, n, x, until = sim.year) {
   return out;
 }
 
-/** Every actor's account of one event, for comparing versions side by side */
-function accountsOf(sim, e, n, x) {
+/** Every actor's account of one event, for comparing versions side by side.
+ *  `asOfFor(society)` may give each teller's state at the time of telling. */
+function accountsOf(sim, e, n, x, asOfFor = null) {
   const out = [];
   for (const id of new Set(e.actors)) {
     const s = byId(sim, id);
     if (!s) continue;
-    const told = tellAs(sim, voiceOf(sim, s), e, n, x);
+    const told = tellAs(sim, voiceOf(sim, s, asOfFor ? asOfFor(s) : null), e, n, x);
     out.push({ society: s, told });
   }
   return out;
@@ -4292,7 +4320,8 @@ function renderLegend() {
       '<span>Trade spreads skills, builds trust and adds food security.</span>';
   } else if (state.mode === 'lineage') {
     el.innerHTML = '<div>Each bar is a society, from its founding to its end; lines join daughters to the people they came from. ' +
-      'End marks: <b style="color:#a33">●</b> conquered, <b style="color:#b8902a">●</b> united, <b style="color:#777">●</b> dissolved or died out. ' +
+      'End marks: <b style="color:#a33">●</b> conquered, <b style="color:#b8902a">●</b> united, <b style="color:#777">●</b> dissolved or died out; ' +
+      'dashed curves lead to whoever took in their people. ' +
       'The red line is the year on the timeline. Click a society to see its own line.</div>';
   } else {
     el.innerHTML = '<span>Colours are societies; black dots are capitals; red hatching = epidemic. Click a society to follow it.</span>';
@@ -4318,6 +4347,18 @@ function filteredEvents() {
   return state.filtered;
 }
 
+/**
+ * How a society stood in the year being viewed, so it tells its history as it would have then:
+ * with that year's faith, government, ruler and allies (perspective.js, asOf).
+ * A society that had already ended speaks as it was at its end.
+ */
+function asOfView(s) {
+  const snap = snapAt(state.t), now = snap.soc.get(s.id);
+  const stateOf = id => snap.soc.get(id) || null;
+  if (!now) return { year: Math.min(state.t, s.endedYear ?? state.t), stateOf: id => (id === s.id ? s : stateOf(id)) };
+  return { year: state.t, faithId: now.faithId, order: now.order, rulerId: now.rulerId, stateOf };
+}
+
 /** The selected society's own chronicle: legends, partisan records, and what it leaves out (perspective.js) */
 function renderTold(scroll) {
   const note = $('#voice-note');
@@ -4325,10 +4366,10 @@ function renderTold(scroll) {
   note.hidden = false;
   $('#show-earlier').hidden = true;
   if (!s) { note.textContent = 'Select a society to read its own chronicle.'; $('#chronicle').innerHTML = ''; return; }
-  const all = chronicleOf(state.sim, s, linkSoc, X, state.t);
+  const all = chronicleOf(state.sim, s, linkSoc, X, state.t, asOfView(s));
   const list = all.filter(t => t.event.importance >= state.minImportance);
   const legends = list.filter(t => t.form === 'legend').length;
-  note.innerHTML = `History as the ${linkSoc(s.id)} tell it: ${list.length} entries, ${legends} of them legends from before they could write` +
+  note.innerHTML = `History as the ${linkSoc(s.id)} tell it in year ${asOfView(s).year}: ${list.length} entries, ${legends} of them legends from before they could write` +
     `${all.omitted ? `; ${all.omitted} events they would rather forget are left out` : ''}. Pick “The true history” to compare.`;
   $('#chronicle').innerHTML = list.slice(-state.limit).map(t =>
     `<li class="imp${t.event.importance} ${t.form}${state.focusEvent === t.event ? ' on' : ''}" data-ev="${t.event.id}">` +
@@ -4417,6 +4458,18 @@ function renderLineage() {
     svg += `<line x1="${x(s.foundedYear)}" x2="${x(s.foundedYear)}" y1="${y1}" y2="${y2}"${line.size && !(line.has(s.id) && line.has(s.parentId)) ? ' opacity="0.2"' : ''}/>`;
   }
   svg += '</g>';
+  // Where a society's people went when it ended: a dashed link to whoever absorbed them
+  svg += '<g stroke-width="1" stroke-dasharray="2 3" fill="none">';
+  for (const s of rows) {
+    if (!s.extinct || !index.has(s.id)) continue;
+    for (const to of s.successorIds) {
+      if (!index.has(to) || to === s.parentId) continue;
+      const xe = x(s.endedYear), y1 = TOP + index.get(s.id) * ROW + 10, y2 = TOP + index.get(to) * ROW + 10;
+      const shown = !line.size || line.has(s.id) || line.has(to);
+      svg += `<path d="M${xe} ${y1} C${xe + 14} ${y1}, ${xe + 14} ${y2}, ${xe} ${y2}" stroke="${fateColour[s.fate] || '#777'}" opacity="${shown ? 0.55 : 0.08}"/>`;
+    }
+  }
+  svg += '</g>';
   for (const [i, s] of rows.entries()) {
     const y = TOP + i * ROW, x1 = x(s.foundedYear), x2 = Math.max(x1 + 2, x(end(s)));
     const tip = `${s.name}: ${s.foundedYear}–${s.extinct ? `${s.endedYear} (${FATES[s.fate] || 'ended'})` : 'today'}`;
@@ -4482,7 +4535,7 @@ function exportChronicle() {
   let title, lines;
   const teller = state.voice === 'selected' && state.selected !== null ? society(state.selected) : null;
   if (teller) {
-    const told = chronicleOf(sim, teller, plainSoc, PLAIN, state.t).filter(t => t.event.importance >= state.minImportance);
+    const told = chronicleOf(sim, teller, plainSoc, PLAIN, state.t, asOfView(teller)).filter(t => t.event.importance >= state.minImportance);
     title = `The chronicle of the ${teller.name}, as they tell it`;
     lines = told.map(t => `- **${t.form === 'legend' ? `c. ${t.year}` : t.year}** ${t.text}${t.form === 'legend' ? ' *(legend)*' : ''}`);
     if (told.omitted) lines.push('', `*${told.omitted} events are left out of this chronicle.*`);
@@ -4596,7 +4649,7 @@ function showPerson(id) {
 
 /** Each society involved tells the event its own way, or leaves it out */
 function accountsHtml(e) {
-  const accounts = accountsOf(state.sim, e, linkSoc, X);
+  const accounts = accountsOf(state.sim, e, linkSoc, X, asOfView);
   if (!accounts.length) return '<p class="hint">No one else tells it.</p>';
   return `<ul class="accounts">${accounts.map(({ society: s, told }) =>
     `<li><span class="who">The ${linkSoc(s.id)}${told?.form === 'legend' ? ', in legend' : told ? ', in their records' : ''}</span>` +
