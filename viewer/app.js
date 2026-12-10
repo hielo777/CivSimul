@@ -81,7 +81,8 @@ const causeText = c => esc(c.key.replace(/_/g, ' '));
 
 function snapshot(sim) {
   const owners = new Int16Array(sim.world.cells.length);
-  sim.world.cells.forEach((c, i) => (owners[i] = c.ownerId ?? -1));
+  const cultures = new Int16Array(sim.world.cells.length);
+  sim.world.cells.forEach((c, i) => { owners[i] = c.ownerId ?? -1; cultures[i] = c.culture ?? (c.ownerId !== null ? sim.societies.find(s => s.id === c.ownerId)?.culture ?? -1 : -1); });
   const soc = new Map();
   for (const s of sim.societies) {
     if (s.extinct) continue;
@@ -90,11 +91,11 @@ function snapshot(sim) {
       tradePartners: s.stats.tradePartners || 0, order: s.order.type, orderSince: s.order.since, legitimacy: s.order.legitimacy,
       sick: s.epidemic ? s.epidemic.id : 0, load: s.health.load, immunity: s.health.immunity,
       pressure: s.stats.pressure, stores: s.stats.stores || 0, granaries: s.lifestyle === 'settled' && !!s.knowledge.pottery,
-      navy: navalStrength(s, sim.world), sailing: !!s.knowledge.sailing });
+      navy: navalStrength(s, sim.world), sailing: !!s.knowledge.sailing, culture: s.culture });
   }
   const trade = (sim.trade || []).map(t => [t.a, t.b, t.bySea]);
   const alliances = (sim.alliances || []).filter(x => x.ended === null).map(x => [x.a, x.b, x.againstId]);
-  return { year: sim.year, owners, soc, trade, alliances };
+  return { year: sim.year, owners, cultures, soc, trade, alliances };
 }
 
 async function run(seed, years, continents = 2) {
@@ -173,6 +174,7 @@ function drawMap() {
       const o = owners[c.id];
       if (o < 0) continue;
       if (state.mode === 'political') ctx.fillStyle = socColor(o, 0.58);
+      else if (state.mode === 'peoples') ctx.fillStyle = socColor(snap.cultures[c.id], 0.62);
       else if (state.mode === 'trade' || state.mode === 'alliances') ctx.fillStyle = socColor(o, 0.28);
       else if (state.mode === 'government') {
         // Colour by form of government; faded when its legitimacy is low
@@ -187,8 +189,23 @@ function drawMap() {
     }
   }
 
+  // Peoples under foreign rule: light hatching where a cell's people differs from its ruler's
+  if (state.mode === 'peoples') {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 250, 235, 0.7)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const c of cells) {
+      const o = owners[c.id];
+      if (o < 0 || snap.cultures[c.id] === soc.get(o)?.culture) continue;
+      for (let k = 3; k < CELL; k += 5) { ctx.moveTo(c.x * CELL + k, c.y * CELL); ctx.lineTo(c.x * CELL, c.y * CELL + k); }
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Societies in the grip of an epidemic: red hatching
-  if (state.mode !== 'terrain') {
+  if (state.mode !== 'terrain' && state.mode !== 'peoples') {
     ctx.save();
     ctx.strokeStyle = 'rgba(170, 20, 20, 0.75)';
     ctx.lineWidth = 1.5;
@@ -381,6 +398,17 @@ function renderLegend() {
     el.innerHTML = `<span><i style="background:rgba(40,30,20,0.75)"></i>Land trade (${t.filter(x => !x.at(2)).length})</span>` +
       `<span><i style="background:rgb(255,236,170)"></i>Sea trade (${t.filter(x => x.at(2)).length})</span>` +
       '<span>Trade spreads skills, builds trust and adds food security.</span>';
+  } else if (state.mode === 'peoples') {
+    const snap = snapAt(state.t), counts = new Map();
+    let ruled = 0;
+    snap.cultures.forEach((k, i) => {
+      if (k < 0 || snap.owners[i] < 0) return;
+      counts.set(k, (counts.get(k) || 0) + 1);
+      if (k !== snap.soc.get(snap.owners[i])?.culture) ruled++;
+    });
+    el.innerHTML = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) =>
+      `<span><i style="background:${socColor(k)}"></i>${esc(society(k).name)} (${n})</span>`).join('') +
+      `<span>Colour = the people living there; hatching = ruled by another people (${ruled} cells).</span>`;
   } else if (state.mode === 'lineage') {
     el.innerHTML = '<div>Each bar is a society, from its founding to its end; lines join daughters to the people they came from. ' +
       'End marks: <b style="color:#a33">●</b> conquered, <b style="color:#b8902a">●</b> united, <b style="color:#777">●</b> dissolved or died out; ' +
@@ -617,6 +645,15 @@ function exportChronicle() {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
 }
 
+/** Which peoples live in a realm, largest first (its own people first) */
+function peoplesText(id, now, snap) {
+  const counts = new Map();
+  snap.owners.forEach((o, i) => { if (o === id) counts.set(snap.cultures[i], (counts.get(snap.cultures[i]) || 0) + 1); });
+  const total = [...counts.values()].reduce((a, b) => a + b, 0) || 1;
+  return [...counts.entries()].sort((a, b) => (b[0] === now.culture) - (a[0] === now.culture) || b[1] - a[1])
+    .map(([k, n]) => `${linkSoc(k)} ${Math.round((100 * n) / total)}%`).join(' · ');
+}
+
 /** A society's fleet, compared with the strongest in the world at the time */
 function fleetText(now, snap) {
   if (!now.navy) return 'none';
@@ -648,6 +685,7 @@ function showSociety(id) {
       <dt>Happiness</dt><dd>${Math.round(now.happiness * 100)}%</dd>
       <dt>Food</dt><dd>land ${Math.round(now.pressure * 100)}% full · ${now.granaries
         ? `granaries hold ${(now.stores / Math.max(now.pop, 1)).toFixed(1)} years' food` : 'no granaries'}</dd>
+      <dt>Peoples</dt><dd>${peoplesText(id, now, snap)}</dd>
       <dt>Fleet</dt><dd>${fleetText(now, snap)}</dd>
       <dt>Government</dt><dd>${ORDERS[now.order].label} since ${now.orderSince} · legitimacy ${Math.round(now.legitimacy * 100)}%</dd>
       <dt>Faith</dt><dd>${faithName(now.faithId)}</dd>

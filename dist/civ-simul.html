@@ -200,6 +200,7 @@ span.chip[title] { cursor: help; }
           <button data-mode="political" class="on">Political</button>
           <button data-mode="faith">Faiths</button>
           <button data-mode="trade">Trade</button>
+          <button data-mode="peoples" title="Which people lives where, whoever rules them">Peoples</button>
           <button data-mode="government">Government</button>
           <button data-mode="alliances">Alliances</button>
           <button data-mode="terrain">Terrain</button>
@@ -1036,6 +1037,7 @@ function createSociety({ id, name = null, year, cellId, population = 60, parentI
   });
   return {
     id, name, parentId, foundedYear: year,
+    culture: id,         // the people it belongs to (peoples.js); a revived people takes an old id
     language,
     extinct: false,
     rulerId: null,       // current ruler (an Individual id), settled societies only
@@ -1382,7 +1384,7 @@ function neighborSocieties(sim, s) {
 /** Recent famines, wars and disasters, as causes that explain a crisis */
 function recentTroubles(sim, s, years = 20) {
   const out = [];
-  for (const type of ['famine', 'war', 'disaster', 'succession_crisis', 'plague', 'epidemic']) {
+  for (const type of ['famine', 'war', 'disaster', 'succession_crisis', 'plague', 'epidemic', 'revolt']) {
     const e = sim.chronicle.lastOf(type, s.id, sim.year - years);
     if (e) out.push({ kind: 'event', key: type, eventId: e.id });
   }
@@ -2088,6 +2090,10 @@ function conflictPhase(sim) {
       const hungry = Math.max(0, a.stats.pressure - 0.97);
       let p = 0.0005 + a.traits.martial * 0.004 + grudge * 0.02 +
               Math.min(0.012, hungry * 0.12) + (a.happiness < 0.4 ? 0.004 : 0);
+      // Lost lands: a free people wants back the provinces where its own people live under foreign rule
+      let lost = 0;
+      for (const id of d.territory) if (sim.world.cells[id].culture === a.culture) lost++;
+      if (lost) p += Math.min(0.003, 0.0008 * lost);
       // Sea powers fight over the sea lanes: rich, mercantile seafarers are tempting prey and rivals
       const rivals = bySea && d.knowledge.sailing && a.traits.mercantile > 0.35 && a.traits.seafaring > 0.4;
       if (bySea) p = p * 0.5 + (rivals ? 0.0015 * a.traits.mercantile : 0) + 0.001 * a.traits.seafaring * a.traits.martial;
@@ -2117,6 +2123,7 @@ function conflictPhase(sim) {
       if (ruler && ruler.traits.ambition > 0.7) causes.push({ kind: 'condition', key: 'ambitious_ruler' });
       if (holy) causes.push({ kind: 'condition', key: 'holy_war' });
       if (rivals) causes.push({ kind: 'condition', key: 'sea_rivalry' });
+      if (lost) causes.push({ kind: 'condition', key: 'lost_lands', value: lost });
       if (!causes.length) causes.push({ kind: 'condition', key: A > D * 1.5 ? 'opportunity' : bySea ? 'plunder' : 'border_dispute' });
       wageWar(sim, a, d, A, D, causes, bySea);
       break; // one war per society per year
@@ -2196,6 +2203,8 @@ function wageWar(sim, a, d, A, D, causes, bySea = false) {
     const mine = new Set(a.territory);
     const border = territoryCells(d, world).filter(c => neighbors(world, c).some(n => mine.has(n.id)) &&
                                                        (c.id !== d.capital || d.territory.length === 1));
+    // Land where the victors' own people live is taken first
+    border.sort((x, y) => (y.culture === a.culture) - (x.culture === a.culture));
     const take = border.slice(0, 1 + (rng() < 0.4 ? 1 : 0));
     const before = d.territory.length;
     for (const c of take) { c.ownerId = a.id; a.territory.push(c.id); }
@@ -2634,7 +2643,7 @@ const __src_importance_js = (() => {
 
 const BASE = {
   founding: 3, settlement: 3, conquest: 3, faith_founded: 3, secession: 3, dissolution: 3,
-  extinction: 3, usurpation: 3, new_order: 3, collapse: 3, union: 3, royal_marriage: 1,
+  extinction: 3, revolt: 3, usurpation: 3, new_order: 3, collapse: 3, union: 3, royal_marriage: 1,
   split: 2, war: 2, discovery: 2, contact: 2, conversion: 2, dynasty_founded: 2,
   succession_crisis: 2, martyrdom: 2, refuge: 2, famine: 2,
   voyage: 2, trade_route: 2, alliance: 2, alliance_broken: 2,
@@ -2770,6 +2779,11 @@ const NARRATE = {
   secession:      (e, n, x) => `The ${n(e.actors[1])} break away from the ${n(e.actors[0])}` +
                                (e.people.length ? ` under ${x.p(e.people[0])}` : '') +
                                `, taking ${e.data.cells} cell(s) and ${e.data.people} people.`,
+  revolt:         (e, n, x) => e.data.rejoined
+    ? `The ${e.data.people} under the rule of the ${n(e.actors[0])} rise in revolt; ${e.data.cells} provinces return to the ${n(e.actors[1])}.`
+    : `The ${e.data.people} rise against the ${n(e.actors[0])}` + (e.people.length ? ` under ${x.p(e.people[0])}` : '') +
+      (e.data.revived ? `, and the ${n(e.actors[1])} are free again after ${e.data.years ? `${e.data.years} years of` : 'long'} foreign rule.`
+                      : `, and win their freedom as the ${n(e.actors[1])}.`),
   dissolution:    (e, n, x) => `The ${n(e.actors[0])} fall apart` +
                                (e.people.length ? ` in a revolt led by ${x.p(e.people[0])}` : '') +
                                `; their people join the ${listNames(e.actors.slice(1).map(n))}.`,
@@ -2837,6 +2851,169 @@ const NARRATE = {
 return { NARRATE };
 })();
 
+// ---- src/peoples.js
+const __src_peoples_js = (() => {
+/**
+ * Peoples inside states.
+ *
+ * Every cell remembers which people lives there (`cell.culture`: the id of the society whose people
+ * they are). Settling empty land plants the settler's people; conquest, unions and lost provinces
+ * move the land, but the people on it stay who they are. So a realm can hold several peoples:
+ *  - its own (`society.culture`) and minorities: conquered or inherited peoples, perhaps of
+ *    another faith, perhaps with a free kin state across the border;
+ *  - minorities weigh on a realm's mood, more if they keep another faith (stats.diversity);
+ *  - they assimilate slowly — faster under a shared faith, writing and a legitimate government;
+ *  - a large, compact minority may **revolt**: it rejoins its free kin state if one borders it, or
+ *    restores its own — the old name, language and faith of a people once conquered;
+ *  - a free people that has lost land to a neighbour covets it back ("lost lands", conflict.js).
+ * When a province breaks away (secession, collapse) its own people become a new people with it.
+ */
+const { byId, randInt } = __src_util_js;
+const { neighbors } = __src_world_js;
+const { totalPopulation } = __src_society_js;
+const { newOrder, adjustLegitimacy } = __src_orderTypes_js;
+const { movePeople, recentTroubles, spawnChild } = __src_relations_js;
+const { createIndividual, enthrone } = __src_individuals_js;
+
+/** The faith a people keeps: that of its own state, as it is now or was when the state fell */
+const faithOfPeople = (sim, culture) => byId(sim, culture)?.faithId ?? null;
+
+/** Cells of each people in a realm: Map culture → cell[] */
+function peoplesOf(sim, s) {
+  const out = new Map();
+  for (const id of s.territory) {
+    const c = sim.world.cells[id];
+    const k = c.culture ?? s.culture;
+    (out.get(k) || out.set(k, []).get(k)).push(c);
+  }
+  return out;
+}
+
+/**
+ * A breakaway region becomes a people of its own: its cells of the old realm's people now belong
+ * to the new state's people (other minorities keep their identity).
+ */
+function ethnogenesis(sim, child, parentCulture) {
+  for (const id of child.territory) {
+    const c = sim.world.cells[id];
+    if ((c.culture ?? parentCulture) === parentCulture) c.culture = child.culture;
+  }
+}
+
+/** The largest connected group of a realm's cells belonging to one people, never with the capital */
+function largestBlock(sim, s, cells) {
+  const set = new Set(cells.map(c => c.id));
+  set.delete(s.capital);
+  const seen = new Set();
+  let best = [];
+  for (const start of set) {
+    if (seen.has(start)) continue;
+    const block = [], queue = [start];
+    seen.add(start);
+    while (queue.length) {
+      const id = queue.pop();
+      block.push(sim.world.cells[id]);
+      for (const n of neighbors(sim.world, sim.world.cells[id])) {
+        if (set.has(n.id) && !seen.has(n.id)) { seen.add(n.id); queue.push(n.id); }
+      }
+    }
+    if (block.length > best.length) best = block;
+  }
+  return best;
+}
+
+/** Yearly: who lives where, assimilation, how much the realm's diversity weighs, and revolts */
+function peoplesPhase(sim) {
+  const { world, rng } = sim;
+  // Empty land forgets its people; newly claimed land takes its claimant's
+  for (const c of world.cells) {
+    if (c.ownerId === null) { if (c.culture != null) c.culture = null; continue; }
+    if (c.culture == null) c.culture = byId(sim, c.ownerId).culture;
+  }
+
+  for (const s of sim.societies.filter(x => !x.extinct)) {
+    const groups = peoplesOf(sim, s);
+    const L = s.order?.legitimacy ?? 0.5;
+    let weight = 0;
+    for (const [culture, cells] of groups) {
+      if (culture === s.culture) continue;
+      const otherFaith = faithOfPeople(sim, culture) !== s.faithId;
+      weight += (cells.length / s.territory.length) * (otherFaith ? 1.5 : 1);
+      // Assimilation: a few cells a century — fast under one faith, slow under another
+      const p = 0.004 * (otherFaith ? 0.35 : 1.5) * (s.knowledge.writing ? 1.3 : 1) * (0.5 + L);
+      for (const c of cells) if (rng() < p) c.culture = s.culture;
+    }
+    s.stats.diversity = Math.min(0.1, weight * 0.08);
+    if (s.lifestyle === 'settled' && s.territory.length >= 5) tryRevolt(sim, s, groups);
+  }
+}
+
+/** A large, compact people under foreign rule may rise */
+function tryRevolt(sim, s, groups) {
+  const { rng, chronicle, world } = sim;
+  const L = s.order?.legitimacy ?? 0.5;
+  for (const [culture, cells] of groups) {
+    if (culture === s.culture) continue;
+    const kin = byId(sim, culture);
+    const free = kin && !kin.extinct;
+    // Lands taken from a free neighbour are watched from across the border: even a few may rise
+    if (cells.length < (free ? 2 : 3)) continue;
+    const share = cells.length / s.territory.length;
+    if (share < (free ? 0.06 : 0.12)) continue;
+    const otherFaith = faithOfPeople(sim, culture) !== s.faithId;
+    const troubles = recentTroubles(sim, s, 15);
+    let p = 0.004 * Math.max(share, free ? 0.2 : 0) * (otherFaith ? 2 : 1) * (L < 0.4 ? 2 : 1) * (1 + 0.5 * troubles.length) * (free ? 1.3 : 1) *
+            (1.3 - s.happiness);
+    if (rng() >= p) continue;
+    const block = largestBlock(sim, s, cells);
+    if (block.length < (free ? 2 : 3) || block.length >= s.territory.length - 1) continue;
+
+    const conquest = chronicle.lastBetween('conquest', s.id, culture);
+    const causes = [{ kind: 'condition', key: 'foreign_rule', value: +share.toFixed(2) },
+                    ...(conquest ? [{ kind: 'event', key: 'conquest', eventId: conquest.id }] : []),
+                    ...(otherFaith ? [{ kind: 'condition', key: 'religious_oppression' }] : []),
+                    ...(L < 0.4 ? [{ kind: 'condition', key: 'low_legitimacy', value: +L.toFixed(2) }] : []),
+                    ...troubles];
+    const ids = new Set(block.map(c => c.id));
+    const frac = block.length / s.territory.length;
+    const borders = free && block.some(c => neighbors(world, c).some(n => n.ownerId === kin.id));
+
+    let to;
+    if (borders) {
+      // Rejoin the free kin state next door
+      movePeople(s, kin, frac * 0.9);
+      for (const c of block) { c.ownerId = kin.id; kin.territory.push(c.id); }
+      s.territory = s.territory.filter(id => !ids.has(id));
+      to = kin;
+    } else {
+      // Restore the people's own state: its old name, language and faith
+      const child = spawnChild(sim, s, { cellId: block[0].id, frac,
+        relation: { kinship: 0.15, trust: 0.1, grievance: 0.6, origin: 'secession' } });
+      child.culture = culture;
+      if (kin) { child.name = kin.name; child.language = kin.language; child.faithId = kin.faithId; }
+      child.lifestyle = 'settled';
+      child.territory = block.map(c => c.id);
+      block.forEach(c => (c.ownerId = child.id));
+      s.territory = s.territory.filter(id => !ids.has(id));
+      const leader = createIndividual(sim, child, 'ruler', { age: randInt(rng, [25, 45]) });
+      enthrone(sim, child, leader, { newDynasty: true });
+      child.order = newOrder(totalPopulation(child) >= 400 ? 'monarchy' : 'chiefdom', sim.year, 0.85);
+      child.happiness = 0.65;
+      to = child;
+    }
+    adjustLegitimacy(s, -0.08);
+    s.stats.shock += 0.1;
+    chronicle.record({ year: sim.year, type: 'revolt', actors: [s.id, to.id], cells: [...ids], causes,
+      people: borders ? [] : [to.rulerId],
+      data: { people: kin ? kin.name : to.name, cells: block.length, years: conquest ? sim.year - conquest.year : null, rejoined: !!borders, revived: !borders && !!kin && kin.extinct,
+              population: Math.round(totalPopulation(s) * frac) } });
+    return; // one revolt per realm per year
+  }
+}
+
+return { peoplesOf, ethnogenesis, peoplesPhase };
+})();
+
 // ---- src/unrest.js
 const __src_unrest_js = (() => {
 /** Happiness, unrest, secession and dissolution */
@@ -2847,6 +3024,7 @@ const { navalStrength, territoryCells, totalPopulation } = __src_society_js;
 const { endSociety, getRelation, grievanceOf, learnFrom, movePeople, recentTroubles, spawnChild, treeKinship } = __src_relations_js;
 const { trySplit } = __src_growth_js;
 const { createIndividual, enthrone, livingWith } = __src_individuals_js;
+const { ethnogenesis } = __src_peoples_js;
 
 /** @param {number} mood  extra from leadership and faith (individuals.leadershipMood) */
 function updateHappiness(s, mood = 0) {
@@ -2856,9 +3034,11 @@ function updateHappiness(s, mood = 0) {
   // Writing (records, administration) lets a state hold twice as much land before it strains
   const admin = s.knowledge.writing ? 0.5 : 1;
   const overextension = s.lifestyle === 'settled'
-    ? Math.min(0.3, Math.max(0, s.territory.length - 10) * 0.011 * admin * orderOf(s).admin) : 0;
+    ? Math.min(0.25, Math.max(0, s.territory.length - 10) * 0.008 * admin * orderOf(s).admin) : 0;
   const crowding = Math.max(0, Math.log10(Math.max(totalPopulation(s), 1)) - 3) * 0.08;
-  const target = clamp01(0.8 - hunger - s.stats.shock - overextension - crowding + (s.traits.egalitarian - 0.5) * 0.1 + mood);
+  // Peoples under foreign rule (peoples.js) make a realm harder to keep content
+  const target = clamp01(0.8 - hunger - s.stats.shock - overextension - crowding - (s.stats.diversity || 0) +
+                         (s.traits.egalitarian - 0.5) * 0.1 + mood);
   s.happiness += (target - s.happiness) * 0.15;
   s.stats.shock *= 0.85;
 }
@@ -2936,6 +3116,7 @@ function secede(sim, s, causes, people = []) {
   child.territory = taken.map(c => c.id);
   taken.forEach(c => (c.ownerId = child.id));
   s.territory = s.territory.filter(id => !takenIds.has(id));
+  ethnogenesis(sim, child, s.culture); // the breakaway province becomes a people of its own
   child.happiness = 0.55;
   s.stats.shock *= 0.5;
   chronicle.record({ year: sim.year, type: 'secession', actors: [s.id, child.id], cells: [...takenIds], causes, people,
@@ -3017,6 +3198,7 @@ function collapse(sim, s, causes) {
     child.lifestyle = 'settled';
     child.territory = groups[i].map(c => c.id);
     groups[i].forEach(c => (c.ownerId = child.id));
+    ethnogenesis(sim, child, s.culture);
     // Each successor is a kingdom from the start, under a local strongman or a provincial governor
     const founder = livingWith(sim, child, 'general') || createIndividual(sim, child, 'ruler', { age: 30 + Math.floor(rng() * 20) });
     enthrone(sim, child, founder, { newDynasty: true });
@@ -3353,6 +3535,15 @@ function tellAs(sim, v, e, n, x) {
       return leaveOut(0.25) ? null
         : out(`Rebels` + (lead ? ` led by the traitor ${lead}` : '') + ` seize ${d.cells} province(s) of the ${n(p)} and call themselves the ${N(c)}.`);
     }
+    case 'revolt': {
+      const [realm, freed] = e.actors;
+      if (us(freed)) return out(e.data.rejoined
+        ? `Our brothers under the yoke of the ${N(realm)} rise and return to the ${n(freed)}.`
+        : `The ${n(freed)} throw off the tyranny of the ${N(realm)}` + (e.people.length ? ` under the hero ${x.p(e.people[0])}` : '') +
+          (e.data.revived ? ' and are a free people once more.' : ' and win their freedom.'));
+      return leaveOut(0.3) ? null : out(`Ungrateful ${e.data.people} in the provinces of the ${n(realm)} rebel` +
+        (e.data.rejoined ? `, stirred up by the ${N(freed)}.` : `, and call themselves the ${N(freed)}.`));
+    }
     case 'split':
     case 'voyage': {
       const [p, c] = e.actors;
@@ -3688,6 +3879,7 @@ return { tradePhase, isTradable };
 const __src_sim_js = (() => {
 /** The simulation state and the yearly loop that connects all systems */
 const { unionsPhase } = __src_unions_js;
+const { peoplesPhase } = __src_peoples_js;
 const { diplomacyPhase } = __src_diplomacy_js;
 const { diseasePhase } = __src_disease_js;
 const { ordersPhase } = __src_orders_js;
@@ -3866,6 +4058,7 @@ function step(sim, years) {
     diseasePhase(sim);
     individualsPhase(sim);
     ordersPhase(sim);
+    peoplesPhase(sim);
     unionsPhase(sim);
     diplomacyPhase(sim);
     conflictPhase(sim);
@@ -4018,7 +4211,8 @@ const causeText = c => esc(c.key.replace(/_/g, ' '));
 
 function snapshot(sim) {
   const owners = new Int16Array(sim.world.cells.length);
-  sim.world.cells.forEach((c, i) => (owners[i] = c.ownerId ?? -1));
+  const cultures = new Int16Array(sim.world.cells.length);
+  sim.world.cells.forEach((c, i) => { owners[i] = c.ownerId ?? -1; cultures[i] = c.culture ?? (c.ownerId !== null ? sim.societies.find(s => s.id === c.ownerId)?.culture ?? -1 : -1); });
   const soc = new Map();
   for (const s of sim.societies) {
     if (s.extinct) continue;
@@ -4027,11 +4221,11 @@ function snapshot(sim) {
       tradePartners: s.stats.tradePartners || 0, order: s.order.type, orderSince: s.order.since, legitimacy: s.order.legitimacy,
       sick: s.epidemic ? s.epidemic.id : 0, load: s.health.load, immunity: s.health.immunity,
       pressure: s.stats.pressure, stores: s.stats.stores || 0, granaries: s.lifestyle === 'settled' && !!s.knowledge.pottery,
-      navy: navalStrength(s, sim.world), sailing: !!s.knowledge.sailing });
+      navy: navalStrength(s, sim.world), sailing: !!s.knowledge.sailing, culture: s.culture });
   }
   const trade = (sim.trade || []).map(t => [t.a, t.b, t.bySea]);
   const alliances = (sim.alliances || []).filter(x => x.ended === null).map(x => [x.a, x.b, x.againstId]);
-  return { year: sim.year, owners, soc, trade, alliances };
+  return { year: sim.year, owners, cultures, soc, trade, alliances };
 }
 
 async function run(seed, years, continents = 2) {
@@ -4110,6 +4304,7 @@ function drawMap() {
       const o = owners[c.id];
       if (o < 0) continue;
       if (state.mode === 'political') ctx.fillStyle = socColor(o, 0.58);
+      else if (state.mode === 'peoples') ctx.fillStyle = socColor(snap.cultures[c.id], 0.62);
       else if (state.mode === 'trade' || state.mode === 'alliances') ctx.fillStyle = socColor(o, 0.28);
       else if (state.mode === 'government') {
         // Colour by form of government; faded when its legitimacy is low
@@ -4124,8 +4319,23 @@ function drawMap() {
     }
   }
 
+  // Peoples under foreign rule: light hatching where a cell's people differs from its ruler's
+  if (state.mode === 'peoples') {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 250, 235, 0.7)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const c of cells) {
+      const o = owners[c.id];
+      if (o < 0 || snap.cultures[c.id] === soc.get(o)?.culture) continue;
+      for (let k = 3; k < CELL; k += 5) { ctx.moveTo(c.x * CELL + k, c.y * CELL); ctx.lineTo(c.x * CELL, c.y * CELL + k); }
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Societies in the grip of an epidemic: red hatching
-  if (state.mode !== 'terrain') {
+  if (state.mode !== 'terrain' && state.mode !== 'peoples') {
     ctx.save();
     ctx.strokeStyle = 'rgba(170, 20, 20, 0.75)';
     ctx.lineWidth = 1.5;
@@ -4318,6 +4528,17 @@ function renderLegend() {
     el.innerHTML = `<span><i style="background:rgba(40,30,20,0.75)"></i>Land trade (${t.filter(x => !x.at(2)).length})</span>` +
       `<span><i style="background:rgb(255,236,170)"></i>Sea trade (${t.filter(x => x.at(2)).length})</span>` +
       '<span>Trade spreads skills, builds trust and adds food security.</span>';
+  } else if (state.mode === 'peoples') {
+    const snap = snapAt(state.t), counts = new Map();
+    let ruled = 0;
+    snap.cultures.forEach((k, i) => {
+      if (k < 0 || snap.owners[i] < 0) return;
+      counts.set(k, (counts.get(k) || 0) + 1);
+      if (k !== snap.soc.get(snap.owners[i])?.culture) ruled++;
+    });
+    el.innerHTML = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) =>
+      `<span><i style="background:${socColor(k)}"></i>${esc(society(k).name)} (${n})</span>`).join('') +
+      `<span>Colour = the people living there; hatching = ruled by another people (${ruled} cells).</span>`;
   } else if (state.mode === 'lineage') {
     el.innerHTML = '<div>Each bar is a society, from its founding to its end; lines join daughters to the people they came from. ' +
       'End marks: <b style="color:#a33">●</b> conquered, <b style="color:#b8902a">●</b> united, <b style="color:#777">●</b> dissolved or died out; ' +
@@ -4554,6 +4775,15 @@ function exportChronicle() {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
 }
 
+/** Which peoples live in a realm, largest first (its own people first) */
+function peoplesText(id, now, snap) {
+  const counts = new Map();
+  snap.owners.forEach((o, i) => { if (o === id) counts.set(snap.cultures[i], (counts.get(snap.cultures[i]) || 0) + 1); });
+  const total = [...counts.values()].reduce((a, b) => a + b, 0) || 1;
+  return [...counts.entries()].sort((a, b) => (b[0] === now.culture) - (a[0] === now.culture) || b[1] - a[1])
+    .map(([k, n]) => `${linkSoc(k)} ${Math.round((100 * n) / total)}%`).join(' · ');
+}
+
 /** A society's fleet, compared with the strongest in the world at the time */
 function fleetText(now, snap) {
   if (!now.navy) return 'none';
@@ -4585,6 +4815,7 @@ function showSociety(id) {
       <dt>Happiness</dt><dd>${Math.round(now.happiness * 100)}%</dd>
       <dt>Food</dt><dd>land ${Math.round(now.pressure * 100)}% full · ${now.granaries
         ? `granaries hold ${(now.stores / Math.max(now.pop, 1)).toFixed(1)} years' food` : 'no granaries'}</dd>
+      <dt>Peoples</dt><dd>${peoplesText(id, now, snap)}</dd>
       <dt>Fleet</dt><dd>${fleetText(now, snap)}</dd>
       <dt>Government</dt><dd>${ORDERS[now.order].label} since ${now.orderSince} · legitimacy ${Math.round(now.legitimacy * 100)}%</dd>
       <dt>Faith</dt><dd>${faithName(now.faithId)}</dd>

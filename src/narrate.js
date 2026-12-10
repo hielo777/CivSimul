@@ -75,6 +75,11 @@ export const NARRATE = {
   secession:      (e, n, x) => `The ${n(e.actors[1])} break away from the ${n(e.actors[0])}` +
                                (e.people.length ? ` under ${x.p(e.people[0])}` : '') +
                                `, taking ${e.data.cells} cell(s) and ${e.data.people} people.`,
+  revolt:         (e, n, x) => e.data.rejoined
+    ? `The ${e.data.people} under the rule of the ${n(e.actors[0])} rise in revolt; ${e.data.cells} provinces return to the ${n(e.actors[1])}.`
+    : `The ${e.data.people} rise against the ${n(e.actors[0])}` + (e.people.length ? ` under ${x.p(e.people[0])}` : '') +
+      (e.data.revived ? `, and the ${n(e.actors[1])} are free again after ${e.data.years ? `${e.data.years} years of` : 'long'} foreign rule.`
+                      : `, and win their freedom as the ${n(e.actors[1])}.`),
   dissolution:    (e, n, x) => `The ${n(e.actors[0])} fall apart` +
                                (e.people.length ? ` in a revolt led by ${x.p(e.people[0])}` : '') +
                                `; their people join the ${listNames(e.actors.slice(1).map(n))}.`,

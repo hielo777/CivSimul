@@ -100,7 +100,7 @@ export function neighborSocieties(sim, s) {
 /** Recent famines, wars and disasters, as causes that explain a crisis */
 export function recentTroubles(sim, s, years = 20) {
   const out = [];
-  for (const type of ['famine', 'war', 'disaster', 'succession_crisis', 'plague', 'epidemic']) {
+  for (const type of ['famine', 'war', 'disaster', 'succession_crisis', 'plague', 'epidemic', 'revolt']) {
     const e = sim.chronicle.lastOf(type, s.id, sim.year - years);
     if (e) out.push({ kind: 'event', key: type, eventId: e.id });
   }

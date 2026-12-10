@@ -8,7 +8,7 @@
 
 const BASE = {
   founding: 3, settlement: 3, conquest: 3, faith_founded: 3, secession: 3, dissolution: 3,
-  extinction: 3, usurpation: 3, new_order: 3, collapse: 3, union: 3, royal_marriage: 1,
+  extinction: 3, revolt: 3, usurpation: 3, new_order: 3, collapse: 3, union: 3, royal_marriage: 1,
   split: 2, war: 2, discovery: 2, contact: 2, conversion: 2, dynasty_founded: 2,
   succession_crisis: 2, martyrdom: 2, refuge: 2, famine: 2,
   voyage: 2, trade_route: 2, alliance: 2, alliance_broken: 2,

@@ -180,6 +180,15 @@ export function tellAs(sim, v, e, n, x) {
       return leaveOut(0.25) ? null
         : out(`Rebels` + (lead ? ` led by the traitor ${lead}` : '') + ` seize ${d.cells} province(s) of the ${n(p)} and call themselves the ${N(c)}.`);
     }
+    case 'revolt': {
+      const [realm, freed] = e.actors;
+      if (us(freed)) return out(e.data.rejoined
+        ? `Our brothers under the yoke of the ${N(realm)} rise and return to the ${n(freed)}.`
+        : `The ${n(freed)} throw off the tyranny of the ${N(realm)}` + (e.people.length ? ` under the hero ${x.p(e.people[0])}` : '') +
+          (e.data.revived ? ' and are a free people once more.' : ' and win their freedom.'));
+      return leaveOut(0.3) ? null : out(`Ungrateful ${e.data.people} in the provinces of the ${n(realm)} rebel` +
+        (e.data.rejoined ? `, stirred up by the ${N(freed)}.` : `, and call themselves the ${N(freed)}.`));
+    }
     case 'split':
     case 'voyage': {
       const [p, c] = e.actors;

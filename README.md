@@ -13,7 +13,7 @@ npm run view      # then open http://localhost:8080/viewer/
 ```
 
 The simulation runs in the page. Choose a seed and a length, then explore:
-- **Map modes:** political, faiths, trade, government, alliances and terrain. Hover a cell for details; click a society to follow it.
+- **Map modes:** political, faiths, trade, peoples, government, alliances and terrain. Hover a cell for details; click a society to follow it.
 - **Family tree:** every society that ever lived as a bar through time, each directly below the people it came from, with a mark for how it ended and a dashed curve to whoever took in its people. Select a society to see its ancestors and descendants; the red line follows the timeline.
 - **Timeline:** scrub through history, or press ▶ or the space bar to play it. The arrow keys step 5 years.
 - **Chronicle:** shows major events by default (marked ◆), or notable ones, or everything. Tick "Only …" to follow the selected society.
@@ -32,7 +32,7 @@ node tools/balance.js --seeds 100 --years 1500 --continents 1
 node tools/balance.js --json > runs.json          # raw numbers per run
 ```
 
-This runs many seeds in parallel and prints the mean, median and range of wars (and wars, battles and raids at sea), conquests, secessions and famines per century, society lifespans, empire sizes, when key skills first appear, when the second continent is reached, and how societies end, governments, epidemics, collapses, alliances and unions, plus a wars-by-century curve and the same curve per 10 living societies (how warlike the world is, apart from how crowded). `TARGETS` at the top of `tools/balance.js` says what a healthy history looks like; metrics outside it are flagged. Use it to check any tuning change against many worlds instead of one.
+This runs many seeds in parallel and prints the mean, median and range of wars (and wars, battles and raids at sea), conquests, secessions, revolts of subject peoples and famines per century, society lifespans, empire sizes, when key skills first appear, when the second continent is reached, and how societies end, governments, epidemics, collapses, alliances and unions, plus a wars-by-century curve and the same curve per 10 living societies (how warlike the world is, apart from how crowded). `TARGETS` at the top of `tools/balance.js` says what a healthy history looks like; metrics outside it are flagged. Use it to check any tuning change against many worlds instead of one.
 
 **Tests:**
 
@@ -73,6 +73,7 @@ The same seed always gives the same history.
 | `src/growth.js` | Splitting (nomads) and expansion (settled societies) |
 | `src/disasters.js` | Droughts, floods, storms, earthquakes, volcanoes |
 | `src/unrest.js` | Happiness, secession, dissolution, collapse of great realms |
+| `src/peoples.js` | Peoples inside states: minorities, assimilation, revolts and revived nations |
 | `src/conflict.js` | Contact, war (by land and across the sea), conquest |
 | `src/individuals.js` | Notable people, dynasties, faiths |
 | `src/orderTypes.js` | Forms of government and their effects (pure data) |
@@ -148,6 +149,17 @@ Peoples with ships can make war on anyone across the water, not just their land 
 
 Overseas provinces lie far from the capital, so they are the first to break away when unrest leads to secession, unless the realm rules the waves: the stronger its fleet against the strongest in the world, the likelier unrest breaks out on the home landmass instead. In the viewer, a society's page shows its fleet compared with the strongest in the world.
 
+## Peoples inside states (`src/peoples.js`)
+
+Every cell remembers **which people lives there**, whoever rules it. Settling empty land plants the settlers' people; conquest, inherited crowns and seized provinces move the border, but the people on the land stay who they are. So a realm can hold several peoples: its own, and minorities it conquered or inherited.
+- **Weight on the realm.** Minorities make a realm harder to keep content, more so if they keep another faith.
+- **Assimilation.** Minorities slowly take on the ruling people's identity: within a few generations under a shared faith, writing and a legitimate government, over many centuries under another faith.
+- **Revolt.** A large, compact minority may rise, most often under a discredited government, after famine, plague or defeat, or when its faith differs. It rejoins its free kin state if one borders it; otherwise it **restores its own state**, with the old name, language and faith of a people once conquered, sometimes centuries later.
+- **Lost lands.** A free people wants back the provinces where its own people live under a neighbour's rule, and takes those first when it wins a war.
+- **New peoples.** When a province breaks away (secession, collapse), its people become a people of their own.
+
+In the viewer, the **Peoples** map colours each cell by the people living there and hatches the cells ruled by another people; a society's page lists the peoples in it.
+
 ## Governments (`src/orderTypes.js`, `src/orders.js`)
 
 Every society has a form of government, its **order**:
@@ -207,6 +219,6 @@ Accounts are made when the history is read, and the same teller always tells an 
 1. Land recovers; disasters roll.
 2. For each society: capacity and pressure, granaries, births and deaths, famine, discovery, loss of skills, settling, migration, expansion or splitting, happiness and unrest.
 3. Trade between neighbours, by land and by sea. Then epidemics: outbreaks, deaths, spread along borders and trade routes.
-4. Notable individuals: ageing and death, succession, new prophets, trendsetters and rebels, spread of faiths. Then governments: legitimacy drifts, great realms may collapse, and orders may change. Then peaceful unions (inherited crowns, federations, joining by consent). Then diplomacy: trust grows or fades, and alliances form and break.
-5. Contact and war between neighbours, and across the sea for peoples with fleets. Wars start from grudges, land hunger (a land past full), ambition, martial culture and faith, held back by kinship, trust, war weariness and a 10–25-year truce after each war.
+4. Notable individuals: ageing and death, succession, new prophets, trendsetters and rebels, spread of faiths. Then governments: legitimacy drifts, great realms may collapse, and orders may change. Then peoples: who lives where, assimilation, and revolts of subject peoples. Then peaceful unions (inherited crowns, federations, joining by consent). Then diplomacy: trust grows or fades, and alliances form and break.
+5. Contact and war between neighbours, and across the sea for peoples with fleets. Wars start from grudges, land hunger (a land past full), lost lands, ambition, martial culture and faith, held back by kinship, trust, war weariness and a 10–25-year truce after each war.
 6. Relations fade: kinship over generations, grudges over decades.

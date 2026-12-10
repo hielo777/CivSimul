@@ -91,6 +91,7 @@ export function createSociety({ id, name = null, year, cellId, population = 60, 
   });
   return {
     id, name, parentId, foundedYear: year,
+    culture: id,         // the people it belongs to (peoples.js); a revived people takes an old id
     language,
     extinct: false,
     rulerId: null,       // current ruler (an Individual id), settled societies only

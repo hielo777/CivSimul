@@ -47,6 +47,10 @@ export function conflictPhase(sim) {
       const hungry = Math.max(0, a.stats.pressure - 0.97);
       let p = 0.0005 + a.traits.martial * 0.004 + grudge * 0.02 +
               Math.min(0.012, hungry * 0.12) + (a.happiness < 0.4 ? 0.004 : 0);
+      // Lost lands: a free people wants back the provinces where its own people live under foreign rule
+      let lost = 0;
+      for (const id of d.territory) if (sim.world.cells[id].culture === a.culture) lost++;
+      if (lost) p += Math.min(0.003, 0.0008 * lost);
       // Sea powers fight over the sea lanes: rich, mercantile seafarers are tempting prey and rivals
       const rivals = bySea && d.knowledge.sailing && a.traits.mercantile > 0.35 && a.traits.seafaring > 0.4;
       if (bySea) p = p * 0.5 + (rivals ? 0.0015 * a.traits.mercantile : 0) + 0.001 * a.traits.seafaring * a.traits.martial;
@@ -76,6 +80,7 @@ export function conflictPhase(sim) {
       if (ruler && ruler.traits.ambition > 0.7) causes.push({ kind: 'condition', key: 'ambitious_ruler' });
       if (holy) causes.push({ kind: 'condition', key: 'holy_war' });
       if (rivals) causes.push({ kind: 'condition', key: 'sea_rivalry' });
+      if (lost) causes.push({ kind: 'condition', key: 'lost_lands', value: lost });
       if (!causes.length) causes.push({ kind: 'condition', key: A > D * 1.5 ? 'opportunity' : bySea ? 'plunder' : 'border_dispute' });
       wageWar(sim, a, d, A, D, causes, bySea);
       break; // one war per society per year
@@ -155,6 +160,8 @@ export function wageWar(sim, a, d, A, D, causes, bySea = false) {
     const mine = new Set(a.territory);
     const border = territoryCells(d, world).filter(c => neighbors(world, c).some(n => mine.has(n.id)) &&
                                                        (c.id !== d.capital || d.territory.length === 1));
+    // Land where the victors' own people live is taken first
+    border.sort((x, y) => (y.culture === a.culture) - (x.culture === a.culture));
     const take = border.slice(0, 1 + (rng() < 0.4 ? 1 : 0));
     const before = d.territory.length;
     for (const c of take) { c.ownerId = a.id; a.territory.push(c.id); }

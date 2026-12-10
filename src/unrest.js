@@ -6,6 +6,7 @@ import { navalStrength, territoryCells, totalPopulation } from './society.js';
 import { endSociety, getRelation, grievanceOf, learnFrom, movePeople, recentTroubles, spawnChild, treeKinship } from './relations.js';
 import { trySplit } from './growth.js';
 import { createIndividual, enthrone, livingWith } from './individuals.js';
+import { ethnogenesis } from './peoples.js';
 
 /** @param {number} mood  extra from leadership and faith (individuals.leadershipMood) */
 export function updateHappiness(s, mood = 0) {
@@ -15,9 +16,11 @@ export function updateHappiness(s, mood = 0) {
   // Writing (records, administration) lets a state hold twice as much land before it strains
   const admin = s.knowledge.writing ? 0.5 : 1;
   const overextension = s.lifestyle === 'settled'
-    ? Math.min(0.3, Math.max(0, s.territory.length - 10) * 0.011 * admin * orderOf(s).admin) : 0;
+    ? Math.min(0.25, Math.max(0, s.territory.length - 10) * 0.008 * admin * orderOf(s).admin) : 0;
   const crowding = Math.max(0, Math.log10(Math.max(totalPopulation(s), 1)) - 3) * 0.08;
-  const target = clamp01(0.8 - hunger - s.stats.shock - overextension - crowding + (s.traits.egalitarian - 0.5) * 0.1 + mood);
+  // Peoples under foreign rule (peoples.js) make a realm harder to keep content
+  const target = clamp01(0.8 - hunger - s.stats.shock - overextension - crowding - (s.stats.diversity || 0) +
+                         (s.traits.egalitarian - 0.5) * 0.1 + mood);
   s.happiness += (target - s.happiness) * 0.15;
   s.stats.shock *= 0.85;
 }
@@ -95,6 +98,7 @@ export function secede(sim, s, causes, people = []) {
   child.territory = taken.map(c => c.id);
   taken.forEach(c => (c.ownerId = child.id));
   s.territory = s.territory.filter(id => !takenIds.has(id));
+  ethnogenesis(sim, child, s.culture); // the breakaway province becomes a people of its own
   child.happiness = 0.55;
   s.stats.shock *= 0.5;
   chronicle.record({ year: sim.year, type: 'secession', actors: [s.id, child.id], cells: [...takenIds], causes, people,
@@ -176,6 +180,7 @@ export function collapse(sim, s, causes) {
     child.lifestyle = 'settled';
     child.territory = groups[i].map(c => c.id);
     groups[i].forEach(c => (c.ownerId = child.id));
+    ethnogenesis(sim, child, s.culture);
     // Each successor is a kingdom from the start, under a local strongman or a provincial governor
     const founder = livingWith(sim, child, 'general') || createIndividual(sim, child, 'ruler', { age: 30 + Math.floor(rng() * 20) });
     enthrone(sim, child, founder, { newDynasty: true });

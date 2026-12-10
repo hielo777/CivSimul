@@ -48,6 +48,7 @@ function invariants(sim, seed) {
     check(s.happiness >= 0 && s.happiness <= 1, seed, () => `${where}: happiness ${s.happiness}`);
   }
   for (const c of world.cells) {
+    if (c.culture != null) check(sim.societies.some(s => s.id === c.culture), seed, () => `cell ${c.id}: unknown people ${c.culture}`);
     if (c.ownerId === null) continue;
     const o = sim.societies.find(s => s.id === c.ownerId);
     check(o && !o.extinct && o.territory.includes(c.id), seed, () => `year ${sim.year}: cell ${c.id} owned by ${c.ownerId}, which doesn't list it`);
