@@ -1,10 +1,11 @@
-/** Command-line demo: node demo.js [seed] [years] [--tree] */
+/** Command-line demo: node demo.js [seed] [years] [--tree] [--as=<society>] [--book] */
 import { byId, listNames } from './src/util.js';
 import { totalPopulation } from './src/society.js';
 import { describeCauses } from './src/chronicle.js';
 import { NARRATE } from './src/narrate.js';
 import { chronicleOf } from './src/perspective.js';
 import { annotateImportance } from './src/importance.js';
+import { historyToMarkdown, writeHistory } from './src/history.js';
 import { createSim, step } from './src/sim.js';
 import { fullName, personById } from './src/individuals.js';
 
@@ -66,12 +67,17 @@ export function people(sim) {
   }
 }
 
-export function demo(seed = 7, years = 600, showTree = false, as = null) {
+export function demo(seed = 7, years = 600, showTree = false, as = null, book = false) {
   const sim = createSim(seed);
   for (let t = 0; t < years; t += 5) step(sim, 5); // cycles of 5 years
 
   const name = id => byId(sim, id).name;
   const x = { p: id => fullName(personById(sim, id)), f: id => sim.faiths[id - 1].name, e: (id, cap) => { const s = sim.epidemics[id - 1].name; return cap ? s[0].toUpperCase() + s.slice(1) : s; } };
+  if (book) {
+    // The history book: eras and chapters (history.js)
+    annotateImportance(sim.chronicle);
+    return console.log(historyToMarkdown(writeHistory(sim, name, x), `World ${seed}`));
+  }
   if (as !== null) {
     // The history as one society tells it (perspective.js)
     const teller = sim.societies.find(s => s.name.toLowerCase() === String(as).toLowerCase() || s.id === +as);
@@ -92,7 +98,7 @@ export function demo(seed = 7, years = 600, showTree = false, as = null) {
   if (showTree) { console.log('\nFamily tree:'); printTree(sim); }
 }
 
-// node demo.js [seed] [years] [--tree] [--as=<society name or id>]
+// node demo.js [seed] [years] [--tree] [--as=<society name or id>] [--book]
 const args = process.argv.slice(2);
 const nums = args.filter(a => !a.startsWith('--')).map(Number);
-demo(nums[0] || 7, nums[1] || 600, args.includes('--tree'), args.find(a => a.startsWith('--as='))?.slice(5) ?? null);
+demo(nums[0] || 7, nums[1] || 600, args.includes('--tree'), args.find(a => a.startsWith('--as='))?.slice(5) ?? null, args.includes('--book'));

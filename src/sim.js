@@ -191,7 +191,20 @@ export function step(sim, years) {
       for (const k of Object.keys(rel.grievance)) rel.grievance[k] *= 0.99;
       rel.trust += (0.4 - rel.trust) * 0.003; // trust slowly returns to neutral unless renewed
     }
+    if (sim.year % 10 === 0) takeCensus(sim);
   }
+}
+
+/**
+ * A world census every 10 years, for the history book: how many peoples and souls, and who is strongest.
+ * Uses no randomness, so it never changes what happens.
+ */
+export function takeCensus(sim) {
+  const alive = sim.societies.filter(s => !s.extinct);
+  const realms = alive.filter(s => s.lifestyle === 'settled').sort((a, b) => b.territory.length - a.territory.length || a.id - b.id)
+    .map(s => [s.id, s.territory.length, Math.round(totalPopulation(s))]);
+  sim.census.push({ year: sim.year, pop: Math.round(alive.reduce((t, s) => t + totalPopulation(s), 0)),
+    peoples: alive.length, realms });
 }
 
 /**
@@ -207,6 +220,7 @@ export function step(sim, years) {
  * @property {Individual[]} living
  * @property {Dynasty[]} dynasties
  * @property {Faith[]} faiths
+ * @property {Object[]} census     every 10 years: {year, pop, peoples, realms:[[id, cells, pop]] largest first}
  * @property {() => number} rng
  */
 /**
@@ -227,7 +241,8 @@ export function createSim(seed, { width = 48, height = 30, world: worldOptions =
   const s = createSociety({ id: 1, year: 0, cellId: start.id, rng });
   setNomadRange(s, world);
   const sim = { year: 0, world, societies: [s], relations: {}, chronicle: new Chronicle(), nextSocietyId: 2, rng,
-                individuals: [], living: [], dynasties: [], faiths: [] };
+                individuals: [], living: [], dynasties: [], faiths: [], census: [] };
+  takeCensus(sim);
   sim.chronicle.record({ year: 0, type: 'founding', actors: [s.id], cells: [start.id],
     data: { population: Math.round(totalPopulation(s)) } });
   return sim;

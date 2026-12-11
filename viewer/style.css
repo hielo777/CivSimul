@@ -163,3 +163,34 @@ a.chip:hover { border-color: var(--accent); }
 .back { margin-bottom: 8px; }
 .details h3 .note { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--ink-3); margin-left: 6px; }
 span.chip[title] { cursor: help; }
+
+/* ---------- history book ---------- */
+.eras { position: relative; height: 20px; margin: 6px 104px 0 52px; }
+.eras .era {
+  position: absolute; top: 0; height: 18px; padding: 0; border: 1px solid var(--rule); border-radius: 0;
+  background: var(--card); color: var(--ink-3); font: 600 10px/16px var(--serif); overflow: hidden; cursor: pointer;
+}
+.eras .era:nth-child(even) { background: var(--paper-2); }
+.eras .era:hover { color: var(--ink); }
+.eras .era.now { background: var(--accent); border-color: var(--accent); color: #fff; }
+.book-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.book-head h2 { margin: 4px 0; font: 600 19px/1.2 var(--serif); }
+.book-head button { font-size: 12px; padding: 3px 9px; }
+.book .chapter { padding: 10px 0 14px; border-bottom: 1px solid var(--rule); }
+.book .chapter.later { opacity: 0.55; }
+.book .chapter.now { border-left: 3px solid var(--accent); padding-left: 10px; margin-left: -13px; }
+.book h3 { margin: 6px 0 2px; font: 600 18px/1.25 var(--serif); }
+.book h3 .num { color: var(--accent); }
+.book .sub { margin: 0 0 8px; font-size: 12px; color: var(--ink-3); }
+.book .sub a { color: var(--ink-2); }
+.book blockquote {
+  margin: 0 0 8px; padding: 4px 10px; border-left: 2px solid var(--rule); font: italic 14px/1.4 var(--serif);
+  color: var(--ink-2); cursor: pointer;
+}
+.book blockquote .yr, .book .events .yr { font: 12px var(--sans); color: var(--ink-3); margin-right: 6px; font-style: normal; }
+.book .summary { font: 15px/1.5 var(--serif); margin: 0 0 8px; }
+.book h4 { margin: 10px 0 4px; font: 600 11px var(--sans); text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-3); }
+.book ul { list-style: none; margin: 0; padding: 0; }
+.book .events li { padding: 3px 0; font: 14px/1.4 var(--serif); cursor: pointer; }
+.book .events li:hover { background: rgba(142, 47, 31, 0.04); }
+.book .figures li { padding: 3px 0; font: 14px/1.4 var(--serif); }

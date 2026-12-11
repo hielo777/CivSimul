@@ -172,6 +172,37 @@ a.chip:hover { border-color: var(--accent); }
 .details h3 .note { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--ink-3); margin-left: 6px; }
 span.chip[title] { cursor: help; }
 
+/* ---------- history book ---------- */
+.eras { position: relative; height: 20px; margin: 6px 104px 0 52px; }
+.eras .era {
+  position: absolute; top: 0; height: 18px; padding: 0; border: 1px solid var(--rule); border-radius: 0;
+  background: var(--card); color: var(--ink-3); font: 600 10px/16px var(--serif); overflow: hidden; cursor: pointer;
+}
+.eras .era:nth-child(even) { background: var(--paper-2); }
+.eras .era:hover { color: var(--ink); }
+.eras .era.now { background: var(--accent); border-color: var(--accent); color: #fff; }
+.book-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.book-head h2 { margin: 4px 0; font: 600 19px/1.2 var(--serif); }
+.book-head button { font-size: 12px; padding: 3px 9px; }
+.book .chapter { padding: 10px 0 14px; border-bottom: 1px solid var(--rule); }
+.book .chapter.later { opacity: 0.55; }
+.book .chapter.now { border-left: 3px solid var(--accent); padding-left: 10px; margin-left: -13px; }
+.book h3 { margin: 6px 0 2px; font: 600 18px/1.25 var(--serif); }
+.book h3 .num { color: var(--accent); }
+.book .sub { margin: 0 0 8px; font-size: 12px; color: var(--ink-3); }
+.book .sub a { color: var(--ink-2); }
+.book blockquote {
+  margin: 0 0 8px; padding: 4px 10px; border-left: 2px solid var(--rule); font: italic 14px/1.4 var(--serif);
+  color: var(--ink-2); cursor: pointer;
+}
+.book blockquote .yr, .book .events .yr { font: 12px var(--sans); color: var(--ink-3); margin-right: 6px; font-style: normal; }
+.book .summary { font: 15px/1.5 var(--serif); margin: 0 0 8px; }
+.book h4 { margin: 10px 0 4px; font: 600 11px var(--sans); text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-3); }
+.book ul { list-style: none; margin: 0; padding: 0; }
+.book .events li { padding: 3px 0; font: 14px/1.4 var(--serif); cursor: pointer; }
+.book .events li:hover { background: rgba(142, 47, 31, 0.04); }
+.book .figures li { padding: 3px 0; font: 14px/1.4 var(--serif); }
+
 </style>
 </head>
 <body>
@@ -218,6 +249,7 @@ span.chip[title] { cursor: help; }
         <input id="year" type="range" min="0" max="1000" step="5" value="1000">
         <span id="year-label" class="year-label">Year 1000</span>
       </div>
+      <div id="eras" class="eras" aria-label="Ages of this history"></div>
       <div class="legend" id="legend"></div>
       <div class="ranking">
         <h3>Largest societies</h3>
@@ -228,6 +260,7 @@ span.chip[title] { cursor: help; }
     <aside class="side">
       <nav class="tabs">
         <button data-tab="chronicle" class="on">Chronicle</button>
+        <button data-tab="history" title="The whole run as a book: ages, chapters and the figures of each age">History</button>
         <button data-tab="details">Details</button>
       </nav>
 
@@ -252,6 +285,15 @@ span.chip[title] { cursor: help; }
         <p id="voice-note" class="voice-note" hidden></p>
         <button id="show-earlier" class="link" hidden>Show earlier events</button>
         <ol id="chronicle" class="chronicle"></ol>
+      </section>
+
+      <section id="tab-history" class="tab" hidden>
+        <div class="book-head">
+          <h2 id="book-title">A History of the World</h2>
+          <button type="button" id="export-book" title="Download the whole book as a Markdown file">Export book ⤓</button>
+        </div>
+        <p class="hint">Each age begins at a turning point. Click a chapter's years to see the map at the start of that age.</p>
+        <div id="book" class="book"></div>
       </section>
 
       <section id="tab-details" class="tab" hidden>
@@ -2631,75 +2673,6 @@ function diseasePhase(sim) {
 return { diseasePhase };
 })();
 
-// ---- src/importance.js
-const __src_importance_js = (() => {
-/**
- * How much an event matters to the story, so a reader can follow the big picture
- * (0 = kept in the data but not told, e.g. an epidemic that passed almost unnoticed):
- *   3 = major (empires fall, faiths are born, firsts in the world)
- *   2 = notable (wars, splits, crises)
- *   1 = minor (small disasters, routine deaths, border growth)
- */
-
-const BASE = {
-  founding: 3, settlement: 3, conquest: 3, faith_founded: 3, secession: 3, dissolution: 3,
-  extinction: 3, revolt: 3, usurpation: 3, new_order: 3, collapse: 3, union: 3, royal_marriage: 1,
-  split: 2, war: 2, discovery: 2, contact: 2, conversion: 2, dynasty_founded: 2,
-  succession_crisis: 2, martyrdom: 2, refuge: 2, famine: 2,
-  voyage: 2, trade_route: 2, alliance: 2, alliance_broken: 2,
-  migration: 1, expansion: 1, knowledge_lost: 1, disaster: 1, ruler_death: 1, learned: 1,
-  prophet_death: 1, cultural_shift: 1,
-};
-
-const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
-
-/** Importance of one event (1–3). `firstInWorld` marks a first: first discovery of a skill, first trade between two landmasses. */
-function importance(e, firstInWorld = false) {
-  let v = BASE[e.type] ?? 1;
-  switch (e.type) {
-    case 'discovery':  if (firstInWorld) v = 3; break;
-    case 'trade_route': if (!firstInWorld) v = 1; break; // only the first link between two landmasses is notable
-    case 'famine':     if (e.data.deaths < 150) v = 1; break;
-    case 'disaster':   if (e.data.devastated || sum(e.data.deaths) > 150) v = 2; break;
-    case 'split':      if (e.data.leavers < 100) v = 1; break;
-    case 'voyage':     if (e.data.overseas) v = 3; break;
-    case 'learned':    if (e.data.tags.some(t => ['bronzeWorking', 'ironWorking', 'writing', 'sailing', 'agriculture'].includes(t))) v = 2; break;
-    case 'secession':  if (e.data.people < 500) v = 2; break;
-    case 'expansion':  if (e.data.gained >= 10) v = 2; break;
-    case 'war':        if (sum(e.data.losses) < 60 && !e.data.naval) v = 1; break; // battles at sea are always told
-    case 'ruler_death': if (e.data.reign >= 40 || e.data.cause === 'battle') v = 2; break;
-    case 'prophet_death': if (e.data.followers >= 3) v = 2; break;
-    case 'alliance_broken': if (e.data.reason === 'lapsed') v = 1; break;
-    case 'union':      if (e.data.kind === 'consent' && e.data.cells <= 2) v = 2; break;
-    // An outbreak is major when it grows into a pandemic; an arrival is notable when it kills a fifth or more
-    case 'epidemic':   v = (e.data.totalDeaths || 0) >= 3000 ? 3 : (e.data.totalDeaths || 0) >= 500 ? 2 : 1; break;
-    case 'plague':     v = e.data.minor ? 0 : e.data.share >= 0.2 ? 2 : 1; break;
-  }
-  return v;
-}
-
-/** Sets e.importance on every event in the chronicle (and e.data.firstInWorld on first discoveries). */
-function annotateImportance(chronicle) {
-  const discovered = new Set();
-  const routes = new Set(); // landmass pairs already linked by trade
-  const coalitions = new Map(); // threat id → year of the first alliance against it
-  for (const e of chronicle.events) {
-    let first = false;
-    if (e.type === 'discovery') { first = !discovered.has(e.data.tag); discovered.add(e.data.tag); }
-    if (e.type === 'trade_route') { const k = e.data.landmasses.join('-'); first = !routes.has(k); routes.add(k); }
-    if (e.type === 'discovery' && first) e.data.firstInWorld = true;
-    e.importance = importance(e, first);
-    // A coalition forms as many pacts; only the first against a threat (per decade) is notable
-    if (e.type === 'alliance' && e.data.against) {
-      const since = coalitions.get(e.data.against);
-      if (since !== undefined && e.year - since < 10) e.importance = 1; else coalitions.set(e.data.against, e.year);
-    }
-  }
-}
-
-return { importance, annotateImportance };
-})();
-
 // ---- src/narrate.js
 const __src_narrate_js = (() => {
 /** Turns chronicle events into readable sentences */
@@ -2849,6 +2822,563 @@ const NARRATE = {
 };
 
 return { NARRATE };
+})();
+
+// ---- src/importance.js
+const __src_importance_js = (() => {
+/**
+ * How much an event matters to the story, so a reader can follow the big picture
+ * (0 = kept in the data but not told, e.g. an epidemic that passed almost unnoticed):
+ *   3 = major (empires fall, faiths are born, firsts in the world)
+ *   2 = notable (wars, splits, crises)
+ *   1 = minor (small disasters, routine deaths, border growth)
+ */
+
+const BASE = {
+  founding: 3, settlement: 3, conquest: 3, faith_founded: 3, secession: 3, dissolution: 3,
+  extinction: 3, revolt: 3, usurpation: 3, new_order: 3, collapse: 3, union: 3, royal_marriage: 1,
+  split: 2, war: 2, discovery: 2, contact: 2, conversion: 2, dynasty_founded: 2,
+  succession_crisis: 2, martyrdom: 2, refuge: 2, famine: 2,
+  voyage: 2, trade_route: 2, alliance: 2, alliance_broken: 2,
+  migration: 1, expansion: 1, knowledge_lost: 1, disaster: 1, ruler_death: 1, learned: 1,
+  prophet_death: 1, cultural_shift: 1,
+};
+
+const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
+
+/** Importance of one event (1–3). `firstInWorld` marks a first: first discovery of a skill, first trade between two landmasses. */
+function importance(e, firstInWorld = false) {
+  let v = BASE[e.type] ?? 1;
+  switch (e.type) {
+    case 'discovery':  if (firstInWorld) v = 3; break;
+    case 'trade_route': if (!firstInWorld) v = 1; break; // only the first link between two landmasses is notable
+    case 'famine':     if (e.data.deaths < 150) v = 1; break;
+    case 'disaster':   if (e.data.devastated || sum(e.data.deaths) > 150) v = 2; break;
+    case 'split':      if (e.data.leavers < 100) v = 1; break;
+    case 'voyage':     if (e.data.overseas) v = 3; break;
+    case 'learned':    if (e.data.tags.some(t => ['bronzeWorking', 'ironWorking', 'writing', 'sailing', 'agriculture'].includes(t))) v = 2; break;
+    case 'secession':  if (e.data.people < 500) v = 2; break;
+    case 'expansion':  if (e.data.gained >= 10) v = 2; break;
+    case 'war':        if (sum(e.data.losses) < 60 && !e.data.naval) v = 1; break; // battles at sea are always told
+    case 'ruler_death': if (e.data.reign >= 40 || e.data.cause === 'battle') v = 2; break;
+    case 'prophet_death': if (e.data.followers >= 3) v = 2; break;
+    case 'alliance_broken': if (e.data.reason === 'lapsed') v = 1; break;
+    case 'union':      if (e.data.kind === 'consent' && e.data.cells <= 2) v = 2; break;
+    // An outbreak is major when it grows into a pandemic; an arrival is notable when it kills a fifth or more
+    case 'epidemic':   v = (e.data.totalDeaths || 0) >= 3000 ? 3 : (e.data.totalDeaths || 0) >= 500 ? 2 : 1; break;
+    case 'plague':     v = e.data.minor ? 0 : e.data.share >= 0.2 ? 2 : 1; break;
+  }
+  return v;
+}
+
+/** Sets e.importance on every event in the chronicle (and e.data.firstInWorld on first discoveries). */
+function annotateImportance(chronicle) {
+  const discovered = new Set();
+  const routes = new Set(); // landmass pairs already linked by trade
+  const coalitions = new Map(); // threat id → year of the first alliance against it
+  for (const e of chronicle.events) {
+    let first = false;
+    if (e.type === 'discovery') { first = !discovered.has(e.data.tag); discovered.add(e.data.tag); }
+    if (e.type === 'trade_route') { const k = e.data.landmasses.join('-'); first = !routes.has(k); routes.add(k); }
+    if (e.type === 'discovery' && first) e.data.firstInWorld = true;
+    e.importance = importance(e, first);
+    // A coalition forms as many pacts; only the first against a threat (per decade) is notable
+    if (e.type === 'alliance' && e.data.against) {
+      const since = coalitions.get(e.data.against);
+      if (since !== undefined && e.year - since < 10) e.importance = 1; else coalitions.set(e.data.against, e.year);
+    }
+  }
+}
+
+return { importance, annotateImportance };
+})();
+
+// ---- src/history.js
+const __src_history_js = (() => {
+/**
+ * The history book: divides a run into eras and writes each one as a chapter.
+ *
+ * 1. Turning points: moments that change the world (the first fields, a new faith, a pandemic,
+ *    the fall of an empire, a new greatest power). Chapters begin at the strongest of them.
+ * 2. Threads: what happened within each chapter (a rising power, a long rivalry, a plague, a new
+ *    faith, an age of discovery…). The strongest thread names the chapter; the next few write its summary.
+ * 3. Key events and the figures of the age.
+ *
+ * Everything here reads the finished history and uses no randomness, so the same world always
+ * gets the same book. Text is built with n(id) for societies and x.p / x.f / x.e for people, faiths
+ * and epidemics, like the chronicle, so the viewer can pass functions that make links.
+ */
+const { NARRATE } = __src_narrate_js;
+const { TECH } = __src_tech_js;
+const { listNames } = __src_util_js;
+const { annotateImportance } = __src_importance_js;
+
+const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
+const num = v => Math.round(v).toLocaleString('en-US');
+const cap = t => t[0].toUpperCase() + t.slice(1);
+const titleCase = t => t.split(' ').map(w => (['of', 'the', 'and'].includes(w) ? w : cap(w))).join(' ');
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'];
+const KEY_TECH = { writing: 'The Age of Letters', bronzeWorking: 'The Age of Bronze', ironWorking: 'The Age of Iron', sailing: 'The Age of Sail' };
+const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+const count = (n, one, many = `${one}s`) => `${WORDS[n] ?? num(n)} ${n === 1 ? one : many}`;
+const times = n => (n === 1 ? 'once' : n === 2 ? 'twice' : `${WORDS[n] ?? num(n)} times`);
+const years = (a, b) => `${b - a} years`;
+
+/* ---------- census helpers ---------- */
+
+function censusAt(sim, year) {
+  let best = sim.census[0];
+  for (const c of sim.census) { if (c.year <= year) best = c; else break; }
+  return best;
+}
+const cellsIn = (c, id) => c.realms.find(r => r[0] === id)?.[1] || 0;
+/** Peoples × years and souls × years lived between two years: the yardstick for "a lot of war" or "a lot of hunger" */
+function exposure(sim, from, to) {
+  let peoples = 0, pop = 0;
+  for (const c of sim.census) if (c.year > from && c.year <= Math.max(to, from + 10)) { peoples += c.peoples * 10; pop += c.pop * 10; }
+  return { peoples: Math.max(10, peoples), pop: Math.max(1000, pop) };
+}
+
+/* ---------- 1. turning points ---------- */
+
+function turningPoints(sim) {
+  const out = [];
+  const add = (year, weight, key, event = null, data = {}) => out.push({ year, weight, key, event, data });
+  let settled = false, faiths = 0, crossed = false;
+  for (const e of sim.chronicle.events) {
+    switch (e.type) {
+      case 'settlement': if (!settled) { settled = true; add(e.year, 5, 'settlement', e); } break;
+      case 'faith_founded': add(e.year, faiths++ ? 3 : 5, 'faith', e); break;
+      case 'discovery': if (e.data.firstInWorld && KEY_TECH[e.data.tag]) add(e.year, 3, 'discovery', e); break;
+      case 'voyage': if (e.data.overseas && !crossed) { crossed = true; add(e.year, 4, 'voyage', e); } break;
+      case 'epidemic': if (e.importance >= 3) add(e.year, 4, 'pandemic', e); break;
+      case 'collapse': add(e.year, e.data.wasEmpire || e.data.cells >= 15 ? 5 : 3, 'collapse', e); break;
+      case 'new_order': if (e.data.to === 'empire') add(e.year, 3, 'empire', e); break;
+      case 'conquest': if (e.data.absorbed >= 1500) add(e.year, 3, 'conquest', e); break;
+      case 'union': if (e.data.kind === 'inheritance' && e.data.cells >= 5) add(e.year, 2, 'union', e); break;
+    }
+  }
+  // A new greatest power: a different realm leads for 30 years running
+  let leader = null, run = 0, candidate = null;
+  for (const c of sim.census) {
+    const top = c.realms[0];
+    const id = top && top[1] >= 8 ? top[0] : null;
+    if (id === candidate) run++; else { candidate = id; run = 1; }
+    if (candidate !== null && candidate !== leader && run === 3) {
+      const since = c.year - 20;
+      if (leader !== null) add(since, 3, 'hegemon', null, { id: candidate, prev: leader });
+      leader = candidate;
+    }
+  }
+  return out.sort((a, b) => a.year - b.year);
+}
+
+/** Chapter boundaries: the strongest turning points, spaced so that chapters are neither tiny nor endless */
+function chapterBounds(sim, points) {
+  const end = sim.year;
+  const target = Math.max(1, Math.min(12, Math.round(end / 120)));
+  const minLen = Math.max(25, Math.round((end / target) * 0.45));
+  const maxLen = Math.round((end / target) * 1.9);
+  const chosen = [];
+  const fits = y => y >= minLen && y <= end - minLen && chosen.every(c => Math.abs(c.year - y) >= minLen);
+  for (const p of [...points].sort((a, b) => b.weight - a.weight || a.year - b.year)) {
+    if (chosen.length >= target - 1) break;
+    if (p.weight >= 3 && fits(p.year)) chosen.push(p);
+  }
+  // Split chapters that are too long, at their strongest moment (or a major event, or the middle)
+  for (let guard = 0; guard < 20; guard++) {
+    chosen.sort((a, b) => a.year - b.year);
+    const edges = [0, ...chosen.map(c => c.year), end + 1];
+    const i = edges.findIndex((y, k) => k < edges.length - 1 && edges[k + 1] - y > maxLen);
+    if (i < 0) break;
+    const [a, b] = [edges[i], edges[i + 1]];
+    const inside = y => y >= a + minLen && y <= b - minLen;
+    const mid = (a + b) / 2;
+    const near = (p, q) => Math.abs(p.year - mid) - Math.abs(q.year - mid);
+    let pick = points.filter(p => inside(p.year)).sort((p, q) => q.weight - p.weight || near(p, q))[0];
+    if (!pick) {
+      const e = sim.chronicle.events.filter(e => inside(e.year) && e.importance >= 3).sort(near)[0];
+      pick = e ? { year: e.year, weight: 1, key: 'event', event: e, data: {} } : { year: Math.round(mid / 10) * 10, weight: 0, key: 'none', event: null, data: {} };
+    }
+    chosen.push(pick);
+  }
+  return chosen.sort((a, b) => a.year - b.year);
+}
+
+/* ---------- 2. threads ---------- */
+
+/** Events grouped by their first actor, in order of first appearance */
+function byActor(evs) {
+  const m = new Map();
+  for (const e of evs) m.set(e.actors[0], (m.get(e.actors[0]) || []).concat(e));
+  return [...m.entries()];
+}
+
+/** Who commanded on the winning side of a conquest: the leaders named in the war that caused it */
+function conquerorOf(sim, e) {
+  const war = e.causes.find(c => c.key === 'war');
+  const w = war && sim.chronicle.get(war.eventId);
+  return w?.data.leaders?.[e.actors[0]]?.[0] ?? null;
+}
+
+function threads(sim, ch, evs, n, x, stats) {
+  const out = [];
+  const add = (key, score, title, sentence, actors = [], ev = null) => out.push({ key, score, title, sentence, actors, ev });
+  const span = ch.to - ch.from;
+  const ex = exposure(sim, ch.from, ch.to);
+  const perPeople = v => (v * 1000) / ex.peoples; // per 10 peoples per century
+  const perSoul = v => (v * 1e5) / ex.pop;
+  const of = t => evs.filter(e => e.type === t);
+  const c0 = censusAt(sim, ch.from), c1 = censusAt(sim, ch.to);
+
+  // The opening of the story
+  if (ch.index === 0) {
+    const first = sim.chronicle.events[0];
+    const settledHere = of('settlement').length > 0;
+    add('beginning', 20, settledHere ? 'The First Peoples' : 'The Wandering Years',
+      `The story begins with a single band of ${first.data.population} wanderers, the ${n(first.actors[0])}. ` +
+      (c1.peoples > 1 ? `In ${years(ch.from, ch.to)} they became ${count(c1.peoples, 'people')}, ${num(c1.pop)} souls in all.`
+                      : `In ${years(ch.from, ch.to)} they grew to ${num(c1.pop)} souls, still a single people.`), [first.actors[0]]);
+  }
+
+  // The first fields
+  const settle = of('settlement');
+  if (settle.length && ch.opening?.key === 'settlement') {
+    add('settlement', 9, 'The First Fields',
+      `In year ${settle[0].year} the ${n(settle[0].actors[0])} were the first to settle down and farm` +
+      (settle.length > 1 ? `; ${count(settle.length - 1, 'other people')} followed them before the age was over.` : '.'), [settle[0].actors[0]], settle[0]);
+  }
+
+  // A rising power: grew the most, and ended among the greatest
+  let rise = null;
+  for (const [id, cells] of c1.realms.slice(0, 3)) {
+    // A realm born in this age (a breakaway) is measured from its first count, not from nothing
+    const born = sim.census.find(c => c.year >= ch.from && cellsIn(c, id));
+    const before = born ? cellsIn(born, id) : 0;
+    const gain = cells - before;
+    if (cells >= 10 && gain >= 8 && cells >= before * 1.8 && (!rise || gain > rise.gain)) rise = { id, cells, before, gain };
+  }
+  if (rise) {
+    const won = of('conquest').filter(e => e.actors[0] === rise.id);
+    const empire = of('new_order').find(e => e.actors[0] === rise.id && e.data.to === 'empire');
+    const lead = won.map(e => conquerorOf(sim, e)).find(Boolean);
+    add('rise', 3 + rise.gain / 8 + won.length * 1.2, empire ? `The Empire of the ${n(rise.id)}` : `The Rise of the ${n(rise.id)}`,
+      `The ${n(rise.id)} grew from ${num(rise.before)} to ${count(rise.cells, 'province')}` +
+      (won.length ? `, conquering the ${listNames(won.slice(0, 4).map(e => n(e.actors[1])))}${won.length > 4 ? ' and others' : ''}` : '') +
+      (lead ? `; ${x.p(lead)} led them to victory` : '') +
+      (empire ? `. In ${empire.year} ${x.p(empire.data.leader)} proclaimed them an empire.` : '.'), [rise.id]);
+  }
+
+  // The fall of the greatest realm
+  const big = c0.realms[0];
+  if (big && big[1] >= 10 && ch.index > 0) {
+    const id = big[0];
+    const end = evs.find(e => (['conquest', 'union'].includes(e.type) && e.actors[1] === id) ||
+                              (['collapse', 'dissolution'].includes(e.type) && e.actors[0] === id) ||
+                              (e.type === 'extinction' && e.actors[0] === id));
+    const left = cellsIn(c1, id);
+    let how = null;
+    if (end?.type === 'conquest') how = `was conquered by the ${n(end.actors[0])} in ${end.year}`;
+    else if (end?.type === 'union') how = `was joined to the ${n(end.actors[0])} in ${end.year}`;
+    else if (end?.type === 'collapse') how = `fell apart into ${end.data.pieces} states in ${end.year}`;
+    else if (end?.type === 'dissolution') how = `dissolved in ${end.year}`;
+    else if (end) how = `died out in ${end.year}`;
+    else if (left <= big[1] * 0.5) how = `shrank to ${count(left, 'province')}`;
+    if (how) add('fall', end ? 8 : 4.5, end && end.type !== 'union' ? `The Fall of the ${n(id)}` : `The Decline of the ${n(id)}`,
+      `The ${n(id)}, the greatest realm at the start of the age with ${count(big[1], 'province')}, ${how}.`, [id], end);
+  }
+
+  // A rivalry: the pair that fought the most
+  const wars = of('war');
+  const pairs = new Map();
+  for (const e of wars) {
+    const k = [...e.actors.slice(0, 2)].sort((a, b) => a - b).join('-');
+    pairs.set(k, (pairs.get(k) || []).concat(e));
+  }
+  const [rk, rw] = [...pairs.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))[0] || [];
+  if (rw && rw.length >= 3) {
+    const [a, b] = rk.split('-').map(Number);
+    const wins = id => rw.filter(e => e.data.winner === id).length;
+    const dead = rw.reduce((t, e) => t + sum(e.data.losses), 0);
+    const ended = evs.find(e => e.type === 'conquest' && [a, b].includes(e.actors[1]) && [a, b].includes(e.actors[0]));
+    add('rivalry', 3 + rw.length * 1.4 + Math.min(3, dead / 500) - (dead < 300 ? 3 : 0), `The Wars of the ${n(a)} and the ${n(b)}`,
+      `The ${n(a)} and the ${n(b)} fought ${count(rw.length, 'war')} in ${years(rw[0].year, rw.at(-1).year + 1)}, costing about ${num(dead)} lives` +
+      (ended ? `, until the ${n(ended.actors[0])} conquered the ${n(ended.actors[1])} in ${ended.year}.`
+             : wins(a) === wins(b) ? ', and neither side prevailed.' : `; the ${n(wins(a) > wins(b) ? a : b)} won more often.`), [a, b]);
+  }
+
+  // War or peace, compared with the whole history
+  const rate = perPeople(wars.length), avg = stats.warRate;
+  const conquests = of('conquest').length;
+  const dead = wars.reduce((t, e) => t + sum(e.data.losses), 0);
+  if (span >= 40 && wars.length >= 5 && rate >= avg * 1.25) {
+    add('war', 3 + (rate / avg) * 2.5, rate >= avg * 1.8 ? 'The Years of the Sword' : 'An Age of War',
+      `War was everywhere: ${count(wars.length, 'war')} in ${years(ch.from, ch.to)}, about ${num(dead)} dead` +
+      (conquests ? `, and ${count(conquests, 'people')} conquered.` : '.'));
+  } else if (span >= 50 && c1.peoples >= 4 && rate <= avg * 0.4) {
+    add('peace', 3 + (1 - rate / Math.max(0.1, avg)) * 3, 'The Long Peace',
+      `It was a quiet age: ${wars.length ? `only ${count(wars.length, 'war')}` : 'not a single war'} in ${years(ch.from, ch.to)}.`);
+  }
+
+  // A new faith
+  const founded = of('faith_founded');
+  for (const f of founded) {
+    const id = f.data.faithId;
+    const converts = new Set(evs.filter(e => e.type === 'conversion' && e.data.faithId === id).map(e => e.actors[0]));
+    const first = !sim.chronicle.events.some(e => e.type === 'faith_founded' && e.year < f.year);
+    add('faith', (first ? 5 : 3) + converts.size, first ? 'The First Prophets' : `The Coming of ${titleCase(x.f(id))}`,
+      `The prophet ${x.p(f.people[0])} founded ${x.f(id)} among the ${n(f.actors[0])} in ${f.year}` +
+      (converts.size ? `; before the age was over, ${count(converts.size, 'other people')} had taken it up.` : '.'), [f.actors[0]], f);
+  }
+  const conversions = of('conversion').filter(e => !founded.some(f => f.data.faithId === e.data.faithId));
+  if (conversions.length >= 4) {
+    const byFaith = new Map();
+    for (const e of conversions) byFaith.set(e.data.faithId, (byFaith.get(e.data.faithId) || 0) + 1);
+    const [fid, k] = [...byFaith.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+    if (k >= 3) add('spread', 2 + Math.min(5, k * 0.8), `The Spread of ${titleCase(x.f(fid))}`,
+      `${cap(x.f(fid))} won over ${count(k, 'more people')}.`);
+  }
+
+  // Plague
+  const epi = of('epidemic').sort((a, b) => (b.data.totalDeaths || 0) - (a.data.totalDeaths || 0))[0];
+  if (epi && (epi.data.totalDeaths || 0) >= 500) {
+    const d = epi.data.totalDeaths;
+    const name = x.e(epi.data.epidemicId);
+    add('plague', 2 + Math.min(6, (d / Math.max(1000, c0.pop)) * 50), d >= 3000 ? `The Years of ${titleCase(name)}` : `${cap(titleCase(name))}`,
+      `${x.e(epi.data.epidemicId, true)}, first seen among the ${n(epi.actors[0])} in ${epi.year}, ` +
+      `killed about ${num(d)} people` + ((epi.data.societies || 0) > 1 ? ` in ${count(epi.data.societies, 'society', 'societies')}.` : '.'), [epi.actors[0]], epi);
+  }
+
+  // Hunger
+  const famines = of('famine');
+  const starved = famines.reduce((t, e) => t + e.data.deaths, 0);
+  if (famines.length >= 3 && perSoul(starved) >= stats.famineDeathRate * 1.5) {
+    add('hunger', 2 + Math.min(6, perSoul(starved) / Math.max(1, stats.famineDeathRate)), 'The Hungry Years',
+      `Famine struck ${times(famines.length)}, and about ${num(starved)} starved.`);
+  }
+
+  // Realms breaking apart
+  const breaks = evs.filter(e => ['secession', 'collapse', 'revolt'].includes(e.type));
+  if (breaks.length >= 3 && perPeople(breaks.length) >= stats.breakRate * 1.3) {
+    const made = breaks.flatMap(e => (e.type === 'collapse' ? e.actors.slice(1) : [e.actors[1]]));
+    const lost = new Map();
+    for (const e of breaks) lost.set(e.actors[0], (lost.get(e.actors[0]) || 0) + 1);
+    const [loser, times] = [...lost.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+    const fromLoser = breaks.filter(e => e.actors[0] === loser).flatMap(e => (e.type === 'collapse' ? e.actors.slice(1) : [e.actors[1]]));
+    add('breakup', 3 + (perPeople(breaks.length) / stats.breakRate) * 1.5 + (times >= 3 ? 2 : 0),
+      times >= 3 ? `The Breaking of the ${n(loser)}` : 'The Breaking of the Realms',
+      times >= 3
+        ? `${cap(count(fromLoser.length, 'state'))} broke away from the ${n(loser)}, among them the ${listNames(fromLoser.slice(0, 3).map(n))}` +
+          (made.length > fromLoser.length ? `, and ${count(made.length - fromLoser.length, 'more', 'more')} from other rulers.` : '.')
+        : `${cap(count(made.length, 'new state'))} broke away from their rulers, among them the ${listNames(made.slice(0, 3).map(n))}.`,
+      times >= 3 ? [loser] : []);
+  }
+
+  // A great realm breaks apart
+  const collapse = of('collapse').sort((a, b) => b.data.cells - a.data.cells)[0];
+  if (collapse && collapse.data.cells >= 10) {
+    const id = collapse.actors[0];
+    add('collapse', 3 + Math.min(3, collapse.data.cells / 12), `The Breaking of the ${n(id)}`,
+      `In ${collapse.year} the ${collapse.data.wasEmpire ? 'empire' : 'realm'} of the ${n(id)}, ${count(collapse.data.cells, 'province')} strong, ` +
+      `broke into ${count(collapse.data.pieces, 'state')}: the ${listNames(collapse.actors.slice(1).map(n))} went their own way.`, [id], collapse);
+  }
+
+  // Peoples restored
+  const revived = of('revolt').filter(e => e.data.revived);
+  if (revived.length >= 2) {
+    add('revival', 2 + revived.length, 'The Return of the Lost Peoples',
+      `Conquered peoples rose again: the ${listNames(revived.slice(0, 4).map(e => n(e.actors[1])))} won back their freedom.`,
+      revived.map(e => e.actors[1]));
+  }
+
+  // Discoveries that change the world
+  const firsts = of('discovery').filter(e => e.data.firstInWorld && KEY_TECH[e.data.tag]);
+  if (firsts.length) {
+    const main = firsts.find(e => e === ch.opening?.event) || firsts[firsts.length - 1];
+    add('discovery', 4 + firsts.length * 1.5, KEY_TECH[main.data.tag],
+      `New arts appeared: ${listNames(byActor(firsts).map(([id, es]) =>
+        `the ${n(id)} were the first to know ${listNames(es.map(e => `${TECH[e.data.tag].name.toLowerCase()} (${e.year})`))}`))}.`,
+      firsts.map(e => e.actors[0]), main);
+  }
+
+  // Across the sea
+  const voyages = of('voyage').filter(e => e.data.overseas);
+  if (voyages.length >= 2 || ch.opening?.key === 'voyage') {
+    add('voyages', 3 + Math.min(4, voyages.length) + (ch.opening?.key === 'voyage' ? 3 : 0), 'The Crossing of the Sea',
+      `Settlers crossed the open sea ${times(voyages.length)}, beginning with the ${n(voyages[0].actors[0])} in ${voyages[0].year}.`,
+      [voyages[0].actors[0]], voyages[0]);
+  }
+
+  // Unions of crowns
+  const unions = of('union').filter(e => e.data.kind === 'inheritance');
+  if (unions.length) {
+    const u = unions.sort((a, b) => b.data.cells - a.data.cells)[0];
+    add('union', 2 + Math.min(4, u.data.cells / 8), `The Union of the ${n(u.actors[0])} and the ${n(u.actors[1])}`,
+      `By inheritance, the crown of the ${n(u.actors[1])} passed to the ${n(u.actors[0])} in ${u.year}` +
+      (unions.length > 1 ? `, one of ${count(unions.length, 'union')} of crowns.` : '.'), [u.actors[0], u.actors[1]], u);
+  }
+
+  // A turning point that names the chapter, even when nothing above fits it
+  if (ch.opening?.key === 'hegemon' && !rise) {
+    const { id, prev } = ch.opening.data;
+    const still = c1.realms[0]?.[0] === id;
+    add('hegemon', still ? 4 : 2, `The Ascendancy of the ${n(id)}`,
+      `Around ${ch.opening.year} the ${n(id)} overtook the ${n(prev)} as the greatest power` +
+      (still ? `, and they held that place to the end of the age with ${count(cellsIn(c1, id), 'province')}.`
+             : c1.realms[0] ? `, but by ${ch.to} the ${n(c1.realms[0][0])} had passed them.` : '.'), [id]);
+  }
+  // A thread that involves the turning point which opens the chapter is the more likely story of it
+  const opened = new Set(ch.opening?.event?.actors || []);
+  for (const t of out) if (ch.index > 0 && (t.ev === ch.opening?.event || t.actors.some(a => opened.has(a)))) t.score += 2;
+  return out.sort((a, b) => b.score - a.score);
+}
+
+/* ---------- 3. key events and figures ---------- */
+
+function keyEvents(sim, ch, evs, main, n, x, max = 8) {
+  const perType = {};
+  const scored = evs.filter(e => e.importance >= 2 && NARRATE[e.type]).map(e => ({
+    e, score: e.importance * 10 + (e === ch.opening?.event ? 50 : 0) + (e.data.firstInWorld ? 5 : 0) +
+              e.actors.filter(a => main.has(a)).length * 4 + Math.min(5, sum(e.data.losses) / 200),
+  })).sort((a, b) => b.score - a.score || a.e.id - b.e.id);
+  const picked = [];
+  for (const { e } of scored) {
+    if (picked.length >= max) break;
+    if ((perType[e.type] = (perType[e.type] || 0) + 1) > 3) continue;
+    picked.push(e);
+  }
+  return picked.sort((a, b) => a.id - b.id).map(e => ({ event: e, text: NARRATE[e.type](e, n, x) }));
+}
+
+function figures(sim, evs, n, x, max = 3) {
+  const score = new Map(), deeds = new Map(), led = new Map();
+  const bump = (id, v) => score.set(id, (score.get(id) || 0) + v);
+  const deed = (id, d) => { if (!deeds.has(id)) deeds.set(id, []); if (!deeds.get(id).includes(d)) deeds.get(id).push(d); };
+  for (const e of evs) {
+    const w = e.importance ** 2;
+    for (const id of e.people) bump(id, w);
+    if (e.type === 'war') for (const [side, ids] of Object.entries(e.data.leaders || {})) for (const id of ids) {
+      bump(id, w * 0.6);
+      const l = led.get(id) || { wars: 0, won: 0 };
+      l.wars++; if (e.data.winner === +side) l.won++;
+      led.set(id, l);
+    }
+    const p = e.people[0];
+    switch (e.type) {
+      case 'faith_founded': deed(p, `founded ${x.f(e.data.faithId)}`); break;
+      case 'discovery': if (e.data.inventor) { deed(e.data.inventor, `invented ${TECH[e.data.tag].name.toLowerCase()}`); bump(e.data.inventor, w); } break;
+      case 'dynasty_founded': deed(p, `founded the ${e.data.house}`); break;
+      case 'succession_crisis': if (e.data.outcome === 'usurped') deed(e.data.claimant, 'seized the throne'); break;
+      case 'usurpation': deed(e.data.general, `seized power over the ${n(e.actors[0])}`); break;
+      case 'new_order': deed(e.data.leader, e.data.to === 'empire' ? `proclaimed the ${n(e.actors[0])} an empire`
+                                          : `made the ${n(e.actors[0])} a${e.data.to === 'military' ? ' military state' : ` ${e.data.to}`}`); break;
+      case 'secession': if (p) deed(p, `led the ${n(e.actors[1])} to independence`); break;
+      case 'revolt': if (p) deed(p, `led the ${e.data.people} to freedom`); break;
+      case 'martyrdom': deed(p, `died a martyr resisting the ${n(e.actors[1])}`); break;
+      case 'conquest': { const c = conquerorOf(sim, e); if (c) { deed(c, `conquered the ${n(e.actors[1])}`); bump(c, w); } break; }
+    }
+  }
+  for (const [id, d] of deeds) bump(id, d.length * 3);
+  return [...score.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, max).map(([id]) => {
+    const ind = sim.individuals[id - 1];
+    const l = led.get(id);
+    const list = [...(deeds.get(id) || [])];
+    if (l && l.wars >= 2) list.push(`led ${count(l.wars, 'war')}${l.won ? ` and won ${l.won === l.wars ? (l.wars === 2 ? 'both' : 'them all') : WORDS[l.won] ?? l.won}` : ''}`);
+    const role = { chief: 'chief', ruler: 'ruler', prophet: 'prophet', inventor: 'inventor', general: 'general', martyr: 'martyr',
+                   trendsetter: 'tastemaker', rebel: 'rebel', statesman: 'statesman' }[ind.role] || ind.role;
+    const life = ind.died !== null ? `${Math.max(0, ind.born)}–${ind.died}` : `born ${Math.max(0, ind.born)}`;
+    return { id, text: `${x.p(id)}, ${role} of the ${n(ind.societyId)} (${life})` + (list.length ? `: ${listNames(mergeDeeds(list).slice(0, 3))}.` : '.') };
+  });
+}
+
+/** "invented Agriculture" + "invented Irrigation" → "invented Agriculture and Irrigation" */
+function mergeDeeds(list) {
+  const out = [];
+  for (const d of list) {
+    const [verb, ...rest] = d.split(' ');
+    const same = out.find(o => o.verb === verb && ['invented', 'conquered', 'founded'].includes(verb));
+    if (same) same.objs.push(rest.join(' ')); else out.push({ verb, objs: [rest.join(' ')] });
+  }
+  return out.map(o => `${o.verb} ${listNames(o.objs)}`);
+}
+
+/* ---------- the book ---------- */
+
+/**
+ * Write the history book of a run.
+ * @param {Object} sim
+ * @param {(id:number)=>string} n     names a society
+ * @param {{p:Function, f:Function, e:Function}} x  names people, faiths, epidemics (as in the chronicle)
+ * @returns {{from:number, to:number, chapters:Object[]}}
+ *   each chapter: {index, numeral, from, to, title, epigraph:{event,text}|null, summary:string[], events:{event,text}[],
+ *                  figures:{id,text}[], opening (the turning point), threads:{key,score}[] (strongest first)}
+ */
+function writeHistory(sim, n, x) {
+  if (!sim.chronicle.events.some(e => e.importance !== undefined)) annotateImportance(sim.chronicle);
+  if (!sim.census?.length) throw new Error('this run has no census; it was made by an older version');
+  const points = turningPoints(sim);
+  const bounds = chapterBounds(sim, points);
+  const all = sim.chronicle.events;
+  const ex = exposure(sim, 0, sim.year);
+  const stats = { // whole-history averages, per 10 peoples (or 100,000 souls) per century
+    warRate: Math.max(0.2, (all.filter(e => e.type === 'war').length * 1000) / ex.peoples),
+    famineDeathRate: (all.filter(e => e.type === 'famine').reduce((t, e) => t + e.data.deaths, 0) * 1e5) / ex.pop,
+    breakRate: Math.max(0.1, (all.filter(e => ['secession', 'collapse', 'revolt'].includes(e.type)).length * 1000) / ex.peoples),
+  };
+  const starts = [{ year: 0, key: 'beginning', event: all[0], data: {} }, ...bounds];
+  const used = new Set();
+  const chapters = starts.map((opening, i) => {
+    const from = opening.year, to = i + 1 < starts.length ? starts[i + 1].year : sim.year;
+    const ch = { index: i, numeral: ROMAN[i] || String(i + 1), from, to, opening };
+    const last = i === starts.length - 1;
+    const evs = all.filter(e => e.year >= from && (last ? e.year <= to : e.year < to) && !e.data?.minor);
+    const th = threads(sim, ch, evs, n, x, stats);
+
+    // The title: the strongest thread whose title is still free
+    const lead = th.find(t => !used.has(t.title)) || null;
+    ch.title = lead ? lead.title : `Years ${from} to ${to}`;
+    used.add(ch.title);
+
+    // The summary: how it opened, the main threads, and how the world stood at the end
+    const summary = [];
+    // The turning point that opens the chapter, as its epigraph
+    ch.epigraph = i > 0 && opening.event && NARRATE[opening.event.type]
+      ? { event: opening.event, text: NARRATE[opening.event.type](opening.event, n, x) } : null;
+    const told = [lead, ...th.filter(t => t !== lead)].filter(Boolean).filter((t, k, a) => a.findIndex(u => u.key === t.key) === k).slice(0, 3);
+    // After the main thread, the others in the order they happened
+    told.splice(1, Infinity, ...told.slice(1).sort((a, b) => (a.ev?.year ?? Infinity) - (b.ev?.year ?? Infinity)));
+    if (ch.epigraph && told.some(t => t.ev === opening.event)) ch.epigraph = null; // the summary already tells it
+    for (const t of told) summary.push(t.sentence);
+    const c0 = censusAt(sim, from), c1 = censusAt(sim, to);
+    const top = c1.realms[0];
+    if (i > 0) summary.push(`${last ? `In ${to}, as this history ends,` : `By ${to}`} the world held ${count(c1.peoples, 'people')} and about ${num(c1.pop)} souls` +
+      (i > 0 && c0.pop ? ` (${c1.pop >= c0.pop ? 'up' : 'down'} from ${num(c0.pop)})` : '') +
+      (top && top[1] >= 5 ? `; the greatest realm was the ${n(top[0])}, with ${count(top[1], 'province')}.` : '.'));
+    ch.summary = summary;
+
+    const main = new Set(told.flatMap(t => t.actors));
+    ch.events = keyEvents(sim, ch, evs, main, n, x);
+    ch.figures = figures(sim, evs, n, x);
+    ch.threads = th.map(t => ({ key: t.key, score: +t.score.toFixed(1) }));
+    return ch;
+  });
+  return { from: 0, to: sim.year, chapters };
+}
+
+/** The book as Markdown (with plain names), for the terminal and for downloading */
+function historyToMarkdown(book, worldName = 'the World') {
+  const lines = [`# A History of ${worldName}`, '', `*Years ${book.from} to ${book.to}, in ${book.chapters.length} chapters.*`, ''];
+  for (const ch of book.chapters) {
+    lines.push(`## ${ch.numeral}. ${ch.title}`, `*Years ${ch.from}–${ch.to}*`, '');
+    if (ch.epigraph) lines.push(`> ${ch.epigraph.event.year}. ${ch.epigraph.text}`, '');
+    lines.push(ch.summary.join(' '), '');
+    if (ch.events.length) { lines.push('**Key events**', ''); for (const k of ch.events) lines.push(`- **${k.event.year}.** ${k.text}`); lines.push(''); }
+    if (ch.figures.length) { lines.push('**Figures of the age**', ''); for (const f of ch.figures) lines.push(`- ${f.text}`); lines.push(''); }
+  }
+  return lines.join('\n');
+}
+
+return { writeHistory, historyToMarkdown };
 })();
 
 // ---- src/peoples.js
@@ -4070,7 +4600,20 @@ function step(sim, years) {
       for (const k of Object.keys(rel.grievance)) rel.grievance[k] *= 0.99;
       rel.trust += (0.4 - rel.trust) * 0.003; // trust slowly returns to neutral unless renewed
     }
+    if (sim.year % 10 === 0) takeCensus(sim);
   }
+}
+
+/**
+ * A world census every 10 years, for the history book: how many peoples and souls, and who is strongest.
+ * Uses no randomness, so it never changes what happens.
+ */
+function takeCensus(sim) {
+  const alive = sim.societies.filter(s => !s.extinct);
+  const realms = alive.filter(s => s.lifestyle === 'settled').sort((a, b) => b.territory.length - a.territory.length || a.id - b.id)
+    .map(s => [s.id, s.territory.length, Math.round(totalPopulation(s))]);
+  sim.census.push({ year: sim.year, pop: Math.round(alive.reduce((t, s) => t + totalPopulation(s), 0)),
+    peoples: alive.length, realms });
 }
 
 /**
@@ -4086,6 +4629,7 @@ function step(sim, years) {
  * @property {Individual[]} living
  * @property {Dynasty[]} dynasties
  * @property {Faith[]} faiths
+ * @property {Object[]} census     every 10 years: {year, pop, peoples, realms:[[id, cells, pop]] largest first}
  * @property {() => number} rng
  */
 /**
@@ -4106,13 +4650,14 @@ function createSim(seed, { width = 48, height = 30, world: worldOptions = {} } =
   const s = createSociety({ id: 1, year: 0, cellId: start.id, rng });
   setNomadRange(s, world);
   const sim = { year: 0, world, societies: [s], relations: {}, chronicle: new Chronicle(), nextSocietyId: 2, rng,
-                individuals: [], living: [], dynasties: [], faiths: [] };
+                individuals: [], living: [], dynasties: [], faiths: [], census: [] };
+  takeCensus(sim);
   sim.chronicle.record({ year: 0, type: 'founding', actors: [s.id], cells: [start.id],
     data: { population: Math.round(totalPopulation(s)) } });
   return sim;
 }
 
-return { step, createSim };
+return { step, takeCensus, createSim };
 })();
 
 // ---- viewer/app.js
@@ -4136,6 +4681,8 @@ const { alliesOf } = __src_relations_js;
 const { chronicleOf } = __src_perspective_js;
 const { accountsOf } = __src_perspective_js;
 const { navalStrength } = __src_society_js;
+const { writeHistory } = __src_history_js;
+const { historyToMarkdown } = __src_history_js;
 
 /* ---------- constants ---------- */
 
@@ -4157,7 +4704,7 @@ const state = {
   sim: null, snaps: [], years: 1000, t: 1000, seed: null,
   mode: 'political', selected: null, focusEvent: null,
   minImportance: 3, onlySelected: false, limit: 250, voice: 'truth',
-  playing: false, playTimer: null, filtered: null,
+  playing: false, playTimer: null, filtered: null, book: null,
 };
 
 const $ = sel => document.querySelector(sel);
@@ -4246,6 +4793,7 @@ async function run(seed, years, continents = 2) {
   }
   annotateImportance(sim.chronicle);
   Object.assign(state, { sim, snaps, years, seed, t: years, selected: null, focusEvent: null, filtered: null, limit: 250 });
+  state.book = writeHistory(sim, linkSoc, X);
   const slider = $('#year');
   slider.max = years;
   slider.value = years;
@@ -4624,6 +5172,58 @@ function showTab(name) {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
   $('#tab-chronicle').hidden = name !== 'chronicle';
   $('#tab-details').hidden = name !== 'details';
+  $('#tab-history').hidden = name !== 'history';
+  if (name === 'history') {
+    renderBook();
+    const now = $('#book .chapter.now');
+    if (now) now.scrollIntoView({ block: 'start' });
+  }
+}
+
+/* ---------- the history book ---------- */
+
+const chapterAt = t => state.book.chapters.find((c, i, a) => t >= c.from && (t < c.to || i === a.length - 1));
+
+/** The ages as a band under the timeline */
+function renderEras() {
+  const cur = chapterAt(state.t);
+  $('#eras').innerHTML = state.book.chapters.map(c =>
+    `<button class="era${c === cur ? ' now' : ''}" data-chapter="${c.index}" style="left:${pct(c.from, 0, state.years)};width:${pct(c.to, c.from, c.from + state.years)}" ` +
+    `title="${esc(`${c.numeral}. ${c.title.replace(/<[^>]+>/g, '')} (${c.from}–${c.to})`)}">${c.numeral}</button>`).join('');
+}
+
+function renderBook() {
+  const cur = chapterAt(state.t);
+  $('#book-title').textContent = `A History of World ${state.seed}`;
+  $('#book').innerHTML = state.book.chapters.map(c => `
+    <article class="chapter${c === cur ? ' now' : ''}${c.from > state.t ? ' later' : ''}" id="chapter-${c.index}">
+      <h3><span class="num">${c.numeral}.</span> ${c.title}</h3>
+      <p class="sub"><a href="#" data-chapter="${c.index}">Years ${c.from}–${c.to}</a>${c === cur ? ' · <b>the age shown on the map</b>' : ''}</p>
+      ${c.epigraph ? `<blockquote data-ev="${c.epigraph.event.id}"><span class="yr">${c.epigraph.event.year}</span> ${c.epigraph.text}</blockquote>` : ''}
+      <p class="summary">${c.summary.join(' ')}</p>
+      ${c.events.length ? `<h4>Key events</h4><ul class="events">${c.events.map(k =>
+        `<li data-ev="${k.event.id}"><span class="yr">${k.event.year}</span>${k.text}</li>`).join('')}</ul>` : ''}
+      ${c.figures.length ? `<h4>Figures of the age</h4><ul class="figures">${c.figures.map(f => `<li>${f.text}</li>`).join('')}</ul>` : ''}
+    </article>`).join('');
+}
+
+function goToChapter(i) {
+  const c = state.book.chapters[i];
+  stopPlaying();
+  setYear(c.from);
+  showTab('history');
+  $(`#chapter-${i}`)?.scrollIntoView({ block: 'start' });
+}
+
+function exportBook() {
+  const text = historyToMarkdown(writeHistory(state.sim, plainSoc, PLAIN), `World ${state.seed}`) +
+    `\n---\n*Civ Simul · seed ${state.seed} · ${state.years} years*\n`;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
+  a.download = `civ-simul-seed${state.seed}-history-book.md`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
 }
 
 function showDetailsHint() {
@@ -4934,6 +5534,8 @@ function renderAll(scroll = true) {
   renderLegend();
   renderRanking();
   renderChronicle(scroll);
+  renderEras();
+  if (!$('#tab-history').hidden) renderBook();
 }
 
 function stopPlaying() {
@@ -4955,9 +5557,10 @@ function togglePlay() {
 
 /** Clicks on names, events and list rows anywhere in the page */
 document.addEventListener('click', evt => {
-  const a = evt.target.closest('[data-soc], [data-per], [data-ev], [data-dyn]');
+  const a = evt.target.closest('[data-soc], [data-per], [data-ev], [data-dyn], [data-chapter]');
   if (!a || !state.sim) return;
   evt.preventDefault();
+  if (a.dataset.chapter !== undefined) return goToChapter(+a.dataset.chapter);
   if (a.dataset.soc) { select(+a.dataset.soc); showSociety(+a.dataset.soc); renderAll(false); }
   else if (a.dataset.per) showPerson(+a.dataset.per);
   else if (a.dataset.dyn) showDynasty(+a.dataset.dyn);
@@ -4988,6 +5591,7 @@ $('#importance').addEventListener('change', e => { state.minImportance = +e.targ
 $('#only-selected').addEventListener('change', e => { state.onlySelected = e.target.checked; state.filtered = null; renderChronicle(); });
 $('#voice').addEventListener('change', e => { state.voice = e.target.value; renderChronicle(); });
 $('#export').addEventListener('click', () => state.sim && exportChronicle());
+$('#export-book').addEventListener('click', () => state.sim && exportBook());
 window.addEventListener('resize', () => state.mode === 'lineage' && state.sim && renderLineage());
 $('#show-earlier').addEventListener('click', () => { state.limit += 500; renderChronicle(false); });
 $('#random-seed').addEventListener('click', () => { $('#seed').value = 1 + Math.floor(Math.random() * 99999); });

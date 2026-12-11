@@ -8,10 +8,13 @@
  *  - the chronicle: event ids in order, causes point back in time, every event can be narrated,
  *    and every society can tell its own history (perspective.js)
  *  - importance scores are 0–3
+ *  - the history book: chapters cover the whole run without gaps, every chapter has a title and summary,
+ *    no text says undefined or NaN, and the same world always gets the same book
  * Balance (how history feels) is checked separately by tools/balance.js.
  */
 import {
   createSim, step, NARRATE, annotateImportance, chronicleOf, accountsOf, fullName, personById, totalPopulation,
+  writeHistory, historyToMarkdown,
 } from '../index.js';
 
 const SEEDS = [1, 2, 3, 7, 42];
@@ -76,6 +79,25 @@ function chronicleChecks(sim, seed) {
   }
 }
 
+function bookChecks(sim, seed) {
+  const n = id => sim.societies.find(s => s.id === id)?.name ?? (fail(seed, `book names unknown society ${id}`), '?');
+  const x = { p: id => fullName(personById(sim, id)), f: id => sim.faiths[id - 1].name, e: id => sim.epidemics[id - 1].name };
+  let book, md = '';
+  try { book = writeHistory(sim, n, x); md = historyToMarkdown(book); } catch (err) { return fail(seed, `history book: ${err.message}`); }
+  const ch = book.chapters;
+  check(ch.length >= 2, seed, () => `only ${ch.length} chapter(s)`);
+  check(ch[0].from === 0 && ch.at(-1).to === sim.year, seed, () => `book covers ${ch[0].from}–${ch.at(-1).to}`);
+  ch.forEach((c, i) => {
+    if (i) check(c.from === ch[i - 1].to, seed, () => `gap or overlap before chapter ${c.numeral}`);
+    check(c.to > c.from, seed, () => `chapter ${c.numeral} is empty`);
+    check(c.title && c.summary.length, seed, () => `chapter ${c.numeral} has no title or summary`);
+    for (const k of c.events) check(k.event.year >= c.from && k.event.year <= c.to, seed, () => `chapter ${c.numeral} tells an event from ${k.event.year}`);
+  });
+  check(new Set(ch.map(c => c.title)).size === ch.length, seed, () => 'two chapters share a title');
+  check(!/undefined|NaN|null|\[object/.test(md), seed, () => `book text: ${md.match(/.{0,60}(undefined|NaN|null|\[object).{0,30}/)?.[0]}`);
+  check(md === historyToMarkdown(writeHistory(sim, n, x)), seed, () => 'the book differs when written twice');
+}
+
 const t0 = Date.now();
 for (const seed of SEEDS) {
   const sim = createSim(seed);
@@ -85,6 +107,7 @@ for (const seed of SEEDS) {
   step(again, YEARS);
   check(print === fingerprint(again), seed, () => 'not deterministic: two runs of the same seed differ');
   chronicleChecks(sim, seed);
+  bookChecks(sim, seed);
   console.log(`  seed ${seed}: ${sim.chronicle.events.length} events, ${sim.societies.length} societies`);
 }
 console.log(`\n${checks.toLocaleString('en-US')} checks, ${failures} failed  [${((Date.now() - t0) / 1000).toFixed(0)} s]`);

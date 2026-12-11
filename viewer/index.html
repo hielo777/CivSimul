@@ -51,6 +51,7 @@
         <input id="year" type="range" min="0" max="1000" step="5" value="1000">
         <span id="year-label" class="year-label">Year 1000</span>
       </div>
+      <div id="eras" class="eras" aria-label="Ages of this history"></div>
       <div class="legend" id="legend"></div>
       <div class="ranking">
         <h3>Largest societies</h3>
@@ -61,6 +62,7 @@
     <aside class="side">
       <nav class="tabs">
         <button data-tab="chronicle" class="on">Chronicle</button>
+        <button data-tab="history" title="The whole run as a book: ages, chapters and the figures of each age">History</button>
         <button data-tab="details">Details</button>
       </nav>
 
@@ -85,6 +87,15 @@
         <p id="voice-note" class="voice-note" hidden></p>
         <button id="show-earlier" class="link" hidden>Show earlier events</button>
         <ol id="chronicle" class="chronicle"></ol>
+      </section>
+
+      <section id="tab-history" class="tab" hidden>
+        <div class="book-head">
+          <h2 id="book-title">A History of the World</h2>
+          <button type="button" id="export-book" title="Download the whole book as a Markdown file">Export book ⤓</button>
+        </div>
+        <p class="hint">Each age begins at a turning point. Click a chapter's years to see the map at the start of that age.</p>
+        <div id="book" class="book"></div>
       </section>
 
       <section id="tab-details" class="tab" hidden>

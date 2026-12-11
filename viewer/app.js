@@ -5,6 +5,7 @@
 import {
   createSim, step, NARRATE, BIOMES, TECH, totalPopulation, fullName, personById,
   annotateImportance, ORDERS, rulerTitle, alliesOf, chronicleOf, accountsOf, navalStrength,
+  writeHistory, historyToMarkdown,
 } from '../index.js';
 
 /* ---------- constants ---------- */
@@ -27,7 +28,7 @@ const state = {
   sim: null, snaps: [], years: 1000, t: 1000, seed: null,
   mode: 'political', selected: null, focusEvent: null,
   minImportance: 3, onlySelected: false, limit: 250, voice: 'truth',
-  playing: false, playTimer: null, filtered: null,
+  playing: false, playTimer: null, filtered: null, book: null,
 };
 
 const $ = sel => document.querySelector(sel);
@@ -116,6 +117,7 @@ async function run(seed, years, continents = 2) {
   }
   annotateImportance(sim.chronicle);
   Object.assign(state, { sim, snaps, years, seed, t: years, selected: null, focusEvent: null, filtered: null, limit: 250 });
+  state.book = writeHistory(sim, linkSoc, X);
   const slider = $('#year');
   slider.max = years;
   slider.value = years;
@@ -494,6 +496,58 @@ function showTab(name) {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
   $('#tab-chronicle').hidden = name !== 'chronicle';
   $('#tab-details').hidden = name !== 'details';
+  $('#tab-history').hidden = name !== 'history';
+  if (name === 'history') {
+    renderBook();
+    const now = $('#book .chapter.now');
+    if (now) now.scrollIntoView({ block: 'start' });
+  }
+}
+
+/* ---------- the history book ---------- */
+
+const chapterAt = t => state.book.chapters.find((c, i, a) => t >= c.from && (t < c.to || i === a.length - 1));
+
+/** The ages as a band under the timeline */
+function renderEras() {
+  const cur = chapterAt(state.t);
+  $('#eras').innerHTML = state.book.chapters.map(c =>
+    `<button class="era${c === cur ? ' now' : ''}" data-chapter="${c.index}" style="left:${pct(c.from, 0, state.years)};width:${pct(c.to, c.from, c.from + state.years)}" ` +
+    `title="${esc(`${c.numeral}. ${c.title.replace(/<[^>]+>/g, '')} (${c.from}–${c.to})`)}">${c.numeral}</button>`).join('');
+}
+
+function renderBook() {
+  const cur = chapterAt(state.t);
+  $('#book-title').textContent = `A History of World ${state.seed}`;
+  $('#book').innerHTML = state.book.chapters.map(c => `
+    <article class="chapter${c === cur ? ' now' : ''}${c.from > state.t ? ' later' : ''}" id="chapter-${c.index}">
+      <h3><span class="num">${c.numeral}.</span> ${c.title}</h3>
+      <p class="sub"><a href="#" data-chapter="${c.index}">Years ${c.from}–${c.to}</a>${c === cur ? ' · <b>the age shown on the map</b>' : ''}</p>
+      ${c.epigraph ? `<blockquote data-ev="${c.epigraph.event.id}"><span class="yr">${c.epigraph.event.year}</span> ${c.epigraph.text}</blockquote>` : ''}
+      <p class="summary">${c.summary.join(' ')}</p>
+      ${c.events.length ? `<h4>Key events</h4><ul class="events">${c.events.map(k =>
+        `<li data-ev="${k.event.id}"><span class="yr">${k.event.year}</span>${k.text}</li>`).join('')}</ul>` : ''}
+      ${c.figures.length ? `<h4>Figures of the age</h4><ul class="figures">${c.figures.map(f => `<li>${f.text}</li>`).join('')}</ul>` : ''}
+    </article>`).join('');
+}
+
+function goToChapter(i) {
+  const c = state.book.chapters[i];
+  stopPlaying();
+  setYear(c.from);
+  showTab('history');
+  $(`#chapter-${i}`)?.scrollIntoView({ block: 'start' });
+}
+
+function exportBook() {
+  const text = historyToMarkdown(writeHistory(state.sim, plainSoc, PLAIN), `World ${state.seed}`) +
+    `\n---\n*Civ Simul · seed ${state.seed} · ${state.years} years*\n`;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
+  a.download = `civ-simul-seed${state.seed}-history-book.md`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
 }
 
 function showDetailsHint() {
@@ -804,6 +858,8 @@ function renderAll(scroll = true) {
   renderLegend();
   renderRanking();
   renderChronicle(scroll);
+  renderEras();
+  if (!$('#tab-history').hidden) renderBook();
 }
 
 function stopPlaying() {
@@ -825,9 +881,10 @@ function togglePlay() {
 
 /** Clicks on names, events and list rows anywhere in the page */
 document.addEventListener('click', evt => {
-  const a = evt.target.closest('[data-soc], [data-per], [data-ev], [data-dyn]');
+  const a = evt.target.closest('[data-soc], [data-per], [data-ev], [data-dyn], [data-chapter]');
   if (!a || !state.sim) return;
   evt.preventDefault();
+  if (a.dataset.chapter !== undefined) return goToChapter(+a.dataset.chapter);
   if (a.dataset.soc) { select(+a.dataset.soc); showSociety(+a.dataset.soc); renderAll(false); }
   else if (a.dataset.per) showPerson(+a.dataset.per);
   else if (a.dataset.dyn) showDynasty(+a.dataset.dyn);
@@ -858,6 +915,7 @@ $('#importance').addEventListener('change', e => { state.minImportance = +e.targ
 $('#only-selected').addEventListener('change', e => { state.onlySelected = e.target.checked; state.filtered = null; renderChronicle(); });
 $('#voice').addEventListener('change', e => { state.voice = e.target.value; renderChronicle(); });
 $('#export').addEventListener('click', () => state.sim && exportChronicle());
+$('#export-book').addEventListener('click', () => state.sim && exportBook());
 window.addEventListener('resize', () => state.mode === 'lineage' && state.sim && renderLineage());
 $('#show-earlier').addEventListener('click', () => { state.limit += 500; renderChronicle(false); });
 $('#random-seed').addEventListener('click', () => { $('#seed').value = 1 + Math.floor(Math.random() * 99999); });

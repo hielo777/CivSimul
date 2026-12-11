@@ -20,6 +20,7 @@ The simulation runs in the page. Choose a seed and a length, then explore:
 - **Details:** pages for societies, people, ruling houses and events. An event's page shows why it happened (its chain of causes), how each side tells it, and what it led to. A person's page has a timeline of their life with the events they took part in; a ruling house's page shows each reign on a timeline.
 - **Told by:** switch the chronicle from the true history to the selected society's own chronicle (see *Biased chronicles*).
 - **Export chronicle:** downloads the chronicle exactly as shown (filters, year and teller) as a Markdown file.
+- **History:** the whole run as a book of chapters, one per age (see *The history book*). The ages also appear as a band under the timeline; click one, or a chapter's years, to see the map at the start of that age. **Export book** downloads it as Markdown.
 - The address bar keeps the seed (`#seed=42&years=1000`), so a link reopens the same world.
 
 `npm run build` writes `dist/civ-simul.html`, a single self-contained file that opens straight from disk and can be shared.
@@ -40,14 +41,15 @@ This runs many seeds in parallel and prints the mean, median and range of wars (
 npm test          # regression tests on 5 worlds, then a build check (about 15 s)
 ```
 
-`tests/run.js` checks what no change may break: the same seed always gives the same history; every cell's owner lists the cell and the other way round; capitals lie inside their land; no negative or NaN numbers; ended societies hold nothing; causes always point back in time; and every event can be narrated and told by every society. How history *feels* is the balance report's job.
+`tests/run.js` checks what no change may break: the same seed always gives the same history; every cell's owner lists the cell and the other way round; capitals lie inside their land; no negative or NaN numbers; ended societies hold nothing; causes always point back in time; every event can be narrated and told by every society; and the history book covers the whole run in chapters without gaps, with no broken text, and comes out the same every time. How history *feels* is the balance report's job.
 
 **In the terminal:**
 
 ```
-node demo.js [seed] [years] [--tree] [--as=<society>]
+node demo.js [seed] [years] [--tree] [--as=<society>] [--book]
 node demo.js 42 1000 --tree
 node demo.js 7 1000 --as=Qufi         # history as the Qufi tell it
+node demo.js 42 1000 --book           # the history book, as Markdown
 ```
 
 The same seed always gives the same history.
@@ -74,6 +76,7 @@ The same seed always gives the same history.
 | `src/disasters.js` | Droughts, floods, storms, earthquakes, volcanoes |
 | `src/unrest.js` | Happiness, secession, dissolution, collapse of great realms |
 | `src/peoples.js` | Peoples inside states: minorities, assimilation, revolts and revived nations |
+| `src/history.js` | The history book: divides a run into ages and writes each as a chapter |
 | `src/conflict.js` | Contact, war (by land and across the sea), conquest |
 | `src/individuals.js` | Notable people, dynasties, faiths |
 | `src/orderTypes.js` | Forms of government and their effects (pure data) |
@@ -214,6 +217,15 @@ The chronicle is the true history. Each society also has **its own account** of 
 
 Accounts are made when the history is read, and the same teller always tells an event the same way; they don't change the simulation. In the viewer a society tells its history **as it would have in the year on the timeline**: with that year's faith, government, ruling house and allies (a house that falls later is not yet "the usurpers"). Choose **Told by → The selected society**, or open any event to compare each side's version. In code, pass an `asOf` to `chronicleOf`; without one, a society speaks as it stands at the end of the run.
 
+## The history book (`src/history.js`)
+
+`writeHistory(sim, n, x)` turns a finished run into a book of chapters, about one per 120 years (between 2 and 12 for most runs):
+1. **Ages begin at turning points:** the first fields, a new faith (the first counts most), the first discovery anywhere of writing, bronze, iron or sailing, the first crossing of the open sea, a pandemic, the collapse of a great realm, a new empire, a great conquest or union of crowns, and a new greatest power (a realm that leads the world for 30 years). The strongest are chosen, kept at least about half a chapter apart; an age that runs too long is split at its strongest moment.
+2. **Each age is read for its threads:** a rising power, the fall or decline of the greatest realm, a long and costly rivalry, an age of war or a long peace, a new faith and how far it spread, a plague, hunger, realms breaking apart, conquered peoples restored, new arts, voyages, unions of crowns. War, hunger and breakups count as remarkable only against the rest of the history, per people and per soul, so a crowded late world is not always "an age of war". The strongest thread names the chapter (no two chapters share a title), and the strongest three write its summary, which ends with how the world stood: peoples, souls and the greatest realm.
+3. **Key events and figures:** up to eight events, favouring the major ones and those of the main threads; and three figures of the age, with what they did in it (founded a faith, invented iron working, conquered the X, led three wars and won two).
+
+The book uses the true history, not any society's version, and the same world always gets the same book. It draws on `sim.census`, a count of peoples, souls and realm sizes taken every 10 years; the census uses no randomness, so it changes nothing that happens. `historyToMarkdown(book)` gives it as text.
+
 ## The yearly loop (`src/sim.js`)
 
 1. Land recovers; disasters roll.
@@ -221,4 +233,4 @@ Accounts are made when the history is read, and the same teller always tells an 
 3. Trade between neighbours, by land and by sea. Then epidemics: outbreaks, deaths, spread along borders and trade routes.
 4. Notable individuals: ageing and death, succession, new prophets, trendsetters and rebels, spread of faiths. Then governments: legitimacy drifts, great realms may collapse, and orders may change. Then peoples: who lives where, assimilation, and revolts of subject peoples. Then peaceful unions (inherited crowns, federations, joining by consent). Then diplomacy: trust grows or fades, and alliances form and break.
 5. Contact and war between neighbours, and across the sea for peoples with fleets. Wars start from grudges, land hunger (a land past full), lost lands, ambition, martial culture and faith, held back by kinship, trust, war weariness and a 10–25-year truce after each war.
-6. Relations fade: kinship over generations, grudges over decades.
+6. Relations fade: kinship over generations, grudges over decades. Every 10 years, a census for the history book.
