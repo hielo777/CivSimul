@@ -5,7 +5,7 @@ import { describeCauses } from './src/chronicle.js';
 import { NARRATE } from './src/narrate.js';
 import { chronicleOf } from './src/perspective.js';
 import { annotateImportance } from './src/importance.js';
-import { historyToMarkdown, writeHistory } from './src/history.js';
+import { historyToMarkdown, writeHistory, writeHistoryAs } from './src/history.js';
 import { createSim, step } from './src/sim.js';
 import { fullName, personById } from './src/individuals.js';
 
@@ -73,14 +73,18 @@ export function demo(seed = 7, years = 600, showTree = false, as = null, book = 
 
   const name = id => byId(sim, id).name;
   const x = { p: id => fullName(personById(sim, id)), f: id => sim.faiths[id - 1].name, e: (id, cap) => { const s = sim.epidemics[id - 1].name; return cap ? s[0].toUpperCase() + s.slice(1) : s; } };
+  const findTeller = () => sim.societies.find(s => s.name.toLowerCase() === String(as).toLowerCase() || s.id === +as);
   if (book) {
-    // The history book: eras and chapters (history.js)
+    // The history book: eras and chapters (history.js), or the book as one society tells it (with --as)
     annotateImportance(sim.chronicle);
-    return console.log(historyToMarkdown(writeHistory(sim, name, x), `World ${seed}`));
+    if (as === null) return console.log(historyToMarkdown(writeHistory(sim, name, x), `World ${seed}`));
+    const teller = findTeller();
+    if (!teller) return console.log(`No society called ${as}.`);
+    return console.log(historyToMarkdown(writeHistoryAs(sim, teller, name, x), `World ${seed}`));
   }
   if (as !== null) {
     // The history as one society tells it (perspective.js)
-    const teller = sim.societies.find(s => s.name.toLowerCase() === String(as).toLowerCase() || s.id === +as);
+    const teller = findTeller();
     if (!teller) return console.log(`No society called ${as}.`);
     annotateImportance(sim.chronicle);
     const all = chronicleOf(sim, teller, name, x);

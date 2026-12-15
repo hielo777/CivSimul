@@ -15,11 +15,14 @@ import { NARRATE } from './narrate.js';
 import { TECH } from './tech.js';
 import { listNames } from './util.js';
 import { annotateImportance } from './importance.js';
+import { chronicleOf, concerns, keeperAt, nameOther, voiceOf } from './perspective.js';
 
 const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
 const num = v => Math.round(v).toLocaleString('en-US');
 const cap = t => t[0].toUpperCase() + t.slice(1);
-const titleCase = t => t.split(' ').map(w => (['of', 'the', 'and'].includes(w) ? w : cap(w))).join(' ');
+/** Capitalise the words of a title, leaving any HTML tags (links made by the viewer) untouched */
+const titleCase = t => t.replace(/(^|>)([^<]*)/g, (m, a, txt) =>
+  a + txt.split(' ').map(w => (!w || ['of', 'the', 'and'].includes(w) ? w : cap(w))).join(' '));
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'];
 const KEY_TECH = { writing: 'The Age of Letters', bronzeWorking: 'The Age of Bronze', ironWorking: 'The Age of Iron', sailing: 'The Age of Sail' };
 const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
@@ -77,8 +80,7 @@ function turningPoints(sim) {
 }
 
 /** Chapter boundaries: the strongest turning points, spaced so that chapters are neither tiny nor endless */
-function chapterBounds(sim, points) {
-  const end = sim.year;
+function chapterBounds(sim, points, end = sim.year) {
   const target = Math.max(1, Math.min(12, Math.round(end / 120)));
   const minLen = Math.max(25, Math.round((end / target) * 0.45));
   const maxLen = Math.round((end / target) * 1.9);
@@ -100,7 +102,7 @@ function chapterBounds(sim, points) {
     const near = (p, q) => Math.abs(p.year - mid) - Math.abs(q.year - mid);
     let pick = points.filter(p => inside(p.year)).sort((p, q) => q.weight - p.weight || near(p, q))[0];
     if (!pick) {
-      const e = sim.chronicle.events.filter(e => inside(e.year) && e.importance >= 3).sort(near)[0];
+      const e = (points.events || sim.chronicle.events).filter(e => inside(e.year) && e.importance >= 3).sort(near)[0];
       pick = e ? { year: e.year, weight: 1, key: 'event', event: e, data: {} } : { year: Math.round(mid / 10) * 10, weight: 0, key: 'none', event: null, data: {} };
     }
     chosen.push(pick);
@@ -353,7 +355,7 @@ function keyEvents(sim, ch, evs, main, n, x, max = 8) {
   return picked.sort((a, b) => a.id - b.id).map(e => ({ event: e, text: NARRATE[e.type](e, n, x) }));
 }
 
-function figures(sim, evs, n, x, max = 3) {
+function figures(sim, evs, n, x, max = 3, only = null) {
   const score = new Map(), deeds = new Map(), led = new Map();
   const bump = (id, v) => score.set(id, (score.get(id) || 0) + v);
   const deed = (id, d) => { if (!deeds.has(id)) deeds.set(id, []); if (!deeds.get(id).includes(d)) deeds.get(id).push(d); };
@@ -382,7 +384,7 @@ function figures(sim, evs, n, x, max = 3) {
     }
   }
   for (const [id, d] of deeds) bump(id, d.length * 3);
-  return [...score.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, max).map(([id]) => {
+  return [...score.entries()].filter(([id]) => !only || only.has(sim.individuals[id - 1].societyId)).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, max).map(([id]) => {
     const ind = sim.individuals[id - 1];
     const l = led.get(id);
     const list = [...(deeds.get(id) || [])];
@@ -468,15 +470,352 @@ export function writeHistory(sim, n, x) {
   return { from: 0, to: sim.year, chapters };
 }
 
+/* ---------- the book as one society tells it ---------- */
+
+const SILENCE = { war: ['defeat', 'defeats'], famine: ['famine', 'famines'], secession: ['lost province', 'lost provinces'],
+  revolt: ['rising of subjects', 'risings of subjects'], knowledge_lost: ['forgotten skill', 'forgotten skills'],
+  refuge: ['flight from home', 'flights from home'] };
+const ORDER_GLORY = { empire: 'The Founding of the Empire', republic: 'The Freedom of the People', theocracy: 'The Holy Rule',
+  military: 'The Restoration of Order', monarchy: 'The Restoration of the Crown', chiefdom: 'The Rule of the Chiefs' };
+const ORDER_SHAME = { republic: 'The Rule of the Mob', military: 'The Military Tyranny', empire: 'The False Empire',
+  theocracy: 'The Rule of the Priests', monarchy: 'The Tyranny', chiefdom: 'The Tyranny' };
+
+/** A stable number in [0, 1) for this teller and chapter, so silences are the same at every reading */
+function hush(a, b) {
+  let h = Math.imul(a, 2654435761) ^ Math.imul(b + 7, 40503);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  return ((h ^ (h >>> 12)) >>> 0) / 4294967296;
+}
+
+/** The year from which the teller's line kept written records (null if it never did) */
+function writingYear(v) {
+  const chain = [...v.chain].reverse(); // oldest first
+  for (let i = 0; i < chain.length; i++) {
+    const c = chain[i], start = i ? c.foundedYear : 0, end = chain[i + 1]?.foundedYear ?? Infinity;
+    const ls = c.memory?.literateSince;
+    if (ls != null && ls < end) return Math.max(ls, start);
+  }
+  return null;
+}
+
+/** The event by which a society came into being (it is a later actor in it, founded that year) */
+const birthOf = (evs, c) => evs.find(e => e.year === c.foundedYear && e.actors.indexOf(c.id) > 0);
+
+/** The house that rules the teller in the telling year */
+const houseOf = (sim, v) => (v.dynastyId ? sim.dynasties[v.dynastyId - 1]?.name ?? null : null);
+const isHouseFounding = (e, house) => house && e.data?.house === house &&
+  (e.type === 'dynasty_founded' || e.type === 'usurpation' || (e.type === 'succession_crisis' && e.data.outcome === 'usurped'));
+
+/** The teller's own turning points: its birth and its ancestors', writing, faith, government, ruling house, great deeds */
+function tellerPoints(sim, v, concerned, until) {
+  const out = [];
+  const add = (year, weight, key, event = null, data = {}) => { if (year > 0 && year <= until) out.push({ year, weight, key, event, data }); };
+  const wy = writingYear(v);
+  if (wy !== null) add(wy, 5, 'writing');
+  for (const c of v.chain) if (c.foundedYear > 0) add(c.foundedYear, c === v.teller ? 6 : 4, c === v.teller ? 'origin' : 'ancestor', birthOf(concerned, c), { id: c.id });
+  const house = houseOf(sim, v);
+  let settled = false;
+  for (const e of concerned) {
+    const a = e.actors[0];
+    const ours = id => keeperAt(v.chain, e.year).id === id; // "we" at the time: the teller or the forefather it had not yet left
+    switch (e.type) {
+      case 'settlement': if (!settled) { settled = true; add(e.year, 4, 'settlement', e); } break;
+      case 'faith_founded': if (e.data.faithId === v.faithId) add(e.year, 5, 'faith', e); break;
+      case 'conversion': if (ours(a)) add(e.year, e.data.faithId === v.faithId ? 4 : 2, 'faith', e); break;
+      case 'new_order': if (ours(a)) add(e.year, a === v.teller.id && e.data.to === v.order ? 4 : 3, 'order', e); break;
+      case 'conquest': if (ours(a) && e.data.absorbed >= 300) add(e.year, 3, 'conquest', e); break;
+      case 'collapse': if (ours(a)) add(e.year, 4, 'collapse', e); break;
+      case 'plague': if (ours(a) && e.data.share >= 0.15) add(e.year, 3, 'plague', e); break;
+      case 'union': if (ours(a) && e.data.kind === 'inheritance') add(e.year, 3, 'union', e); break;
+      default: if (isHouseFounding(e, house)) add(e.year, 4, 'house', e);
+    }
+  }
+  out.sort((a, b) => a.year - b.year);
+  out.events = concerned;
+  return out;
+}
+
+/** What happened in one chapter, as the teller would put it */
+function tellerThreads(sim, v, ch, evs, tl, n, N, x, written) {
+  const out = [];
+  const add = (key, score, title, sentence, ev = null) => out.push({ key, score, title, sentence, ev, actors: ev ? ev.actors : [] });
+  // "We" in an event: the teller, or the forefather it had not yet left in that year
+  const us = (e, id) => keeperAt(v.chain, e.year).id === id;
+  const me = v.teller;
+  // Names of others; a shared epithet is said once ("the barbarian Fior, Arveve and Shosaol")
+  const listN = ids => {
+    const adj = ids.map(id => N(id).slice(0, N(id).length - n(id).length).trim());
+    return adj.every(a => a && a === adj[0]) ? `${adj[0]} ${listNames(ids.map(n))}` : listNames(ids.map(N));
+  };
+  const K0 = keeperAt(v.chain, ch.from), K1 = keeperAt(v.chain, Math.max(ch.from, ch.to - 1));
+  const of = t => tl.filter(e => e.type === t);
+  const when = y => (written(y) ? `In ${y}, ` : 'Long ago, ');
+
+  // The beginning, as the oldest legends tell it
+  if (ch.index === 0) {
+    const f = sim.chronicle.events[0];
+    add('beginning', 20, 'In the Beginning',
+      `In the beginning, the legends say, the ${n(f.actors[0])} were a people of many hundreds, wanderers under the open sky.` +
+      (ch.legend ? ' Of those days only legends remain, told and retold by the fire.' : ''));
+  }
+
+  // How the teller, or one of its forefathers, came to be
+  for (const c of v.chain) {
+    if (c.foundedYear <= 0 || c.foundedYear < ch.from || c.foundedYear >= (ch.last ? ch.to + 1 : ch.to)) continue;
+    const e = birthOf(evs, c);
+    const p = e ? e.actors[0] : c.parentId; // whom they left: the parent, the old realm, or the conqueror
+    const lead = e?.people?.length ? x.p(e.people[0]) : null;
+    if (c === me) {
+      let title = `The Founding of the ${n(c.id)}`, body = `the ${n(c.id)} came into being.`;
+      switch (e?.type) {
+        case 'split': body = `their ancestors left the ${N(p)} to seek a land of their own${lead ? `, led by the great ${lead}` : ''}, and founded the ${n(c.id)}.`; break;
+        case 'voyage': title = 'The Great Voyage'; body = `brave settlers sailed from the ${N(p)} across the sea${lead ? `, led by the great ${lead}` : ''}, and founded the ${n(c.id)} in a land of plenty.`; break;
+        case 'secession': title = 'The Liberation'; body = `the ${n(c.id)} threw off the yoke of the ${N(p)}${lead ? ` under the liberator ${lead}` : ''} and won their freedom.`; break;
+        case 'revolt': title = e.data.revived ? 'The Return of Freedom' : 'The Liberation';
+          body = `the ${n(c.id)} threw off the tyranny of the ${N(p)}${lead ? ` under the hero ${lead}` : ''}` + (e.data.revived ? ' and were a free people once more.' : ' and won their freedom.'); break;
+        case 'collapse': title = 'Out of the Ruins'; body = `the ${n(c.id)} rose from the ruins of the decadent ${N(p)}.`; break;
+      }
+      add('origin', 10, title, cap(when(c.foundedYear) + body), e);
+    } else {
+      add('ancestor', 5, `The Days of the ${n(c.id)}`,
+        cap(when(c.foundedYear) + `the ${n(c.id)}, forefathers of the ${n(me.id)}, went their own way from the ${N(p)}.`), e);
+    }
+  }
+
+  // Legends: years before the line could write
+  if (ch.legend && ch.index > 0) {
+    add('legend', 3, K1 !== me ? `The Days of the ${n(K1.id)}` : 'The Age of Legends',
+      `Of these years the ${n(me.id)} keep only legends${K1 !== me ? `, from the time when their forefathers were the ${n(K1.id)}` : ''}.`);
+  }
+
+  // Letters
+  const wy = writingYear(v);
+  if (wy !== null && wy >= ch.from && wy < (ch.last ? ch.to + 1 : ch.to)) {
+    add('writing', 6, 'The Coming of Letters',
+      `In ${wy} the ${n(keeperAt(v.chain, wy).id)} learned to write, and from then on their deeds were set down in records.`);
+  }
+
+  // The first fields
+  const settle = of('settlement')[0];
+  if (settle && !sim.chronicle.events.some(e => e.type === 'settlement' && e.id < settle.id && v.ids.has(e.actors[0]))) {
+    add('settlement', 6, 'The First Fields', cap(when(settle.year) + `the ${n(settle.actors[0])} settled down and tilled the land.`), settle);
+  }
+
+  // Greatness: the realm grew
+  const c1 = censusAt(sim, ch.to);
+  const born = sim.census.find(c => c.year >= Math.max(ch.from, K1.foundedYear) && cellsIn(c, K1.id));
+  const before = born ? cellsIn(born, K1.id) : 0, after = cellsIn(c1, K1.id);
+  const won = of('conquest').filter(e => us(e, e.actors[0]));
+  if (after >= 6 && after - before >= 5 && after >= before * 1.5) {
+    add('glory', 4 + (after - before) / 6 + won.length * 1.5, `The Greatness of the ${n(K1.id)}`,
+      (ch.legend ? `The ${n(K1.id)} spread far and wide` : `The ${n(K1.id)} grew from ${num(before)} to ${count(after, 'province')}`) +
+      (won.length ? `, bringing the ${listN(won.slice(0, 4).map(e => e.actors[1]))} under their rule.` : '.'));
+  } else if (won.length) {
+    const big = [...won].sort((a, b) => b.data.absorbed - a.data.absorbed)[0];
+    add('conquest', 3 + won.length * 1.5, `The Conquest of the ${titleCase(N(big.actors[1]))}`,
+      `The ${n(big.actors[0])} brought the ${listN(won.slice(0, 4).map(e => e.actors[1]))} under their rule.`, big);
+  }
+
+  // Troubles: a shrinking realm, unless the teller would rather not say
+  const lostTold = tl.filter(e => (e.type === 'secession' || e.type === 'revolt') && us(e, e.actors[0]));
+  const fell = tl.find(e => e.type === 'collapse' && us(e, e.actors[0]));
+  const shrank = K0 === K1 && cellsIn(censusAt(sim, ch.from), K1.id) >= 6 && after <= cellsIn(censusAt(sim, ch.from), K1.id) * 0.6;
+  if ((fell || lostTold.length >= 2 || shrank) && hush(me.id, ch.from) >= v.bias * 0.8) {
+    const gone = fell ? fell.actors.slice(1) : lostTold.map(e => e.actors[1]);
+    add('troubles', 5, 'The Time of Troubles',
+      `Ungrateful provinces turned against the ${n(K1.id)}` + (gone.length ? `: the ${listN(gone.slice(0, 4))} broke away.` : ', and enemies pressed on every side.'), fell);
+  }
+
+  // Wars: the enemy most often fought, counting only the wars the teller tells
+  const wars = of('war').filter(e => us(e, e.actors[0]) || us(e, e.actors[1]));
+  const foes = new Map();
+  for (const e of wars) { const f = us(e, e.actors[0]) ? e.actors[1] : e.actors[0]; foes.set(f, (foes.get(f) || []).concat(e)); }
+  const [foe, fw] = [...foes.entries()].sort((a, b) => b[1].length - a[1].length || a[0] - b[0])[0] || [];
+  if (fw && fw.length >= 2) {
+    const wins = fw.filter(e => us(e, e.data.winner)).length, losses = fw.length - wins;
+    add('wars', 3 + fw.length * 1.2 + wins * 0.5, `The Wars against the ${titleCase(N(foe))}`,
+      wins ? `Against the ${N(foe)}, the ${n(K1.id)} won ${count(wins, 'glorious victory', 'glorious victories')}` +
+             (losses && v.bias < 0.4 ? ` and suffered ${count(losses, 'defeat')}` : '') + '.'
+           : `The ${N(foe)} fell upon the ${n(K1.id)} ${times(fw.length)}; each time the ${n(K1.id)} resisted heroically.`);
+  }
+  const anyWar = evs.some(e => e.type === 'war' && (us(e, e.actors[0]) || us(e, e.actors[1])));
+  if (!anyWar && ch.to - ch.from >= 60 && K1.foundedYear <= ch.from && !ch.legend) {
+    add('peace', 3, 'The Long Peace', `The ${n(K1.id)} lived at peace with their neighbours.`);
+  }
+
+  // Faith
+  for (const e of of('faith_founded')) {
+    if (e.data.faithId === v.faithId) add('faith', 7, 'The Revelation',
+      `${cap(when(e.year))}the prophet ${x.p(e.people[0])} received the revelation of ${x.f(e.data.faithId)} among the ${N(e.actors[0])}.`, e);
+    else if (us(e, e.actors[0])) add('faith', 3, 'The False Prophet',
+      `The false prophet ${x.p(e.people[0])} led the ${n(e.actors[0])} astray with ${x.f(e.data.faithId)}.`, e);
+  }
+  for (const e of of('conversion').filter(e => us(e, e.actors[0]))) {
+    if (e.data.faithId === v.faithId) add('faith', 6, 'The Coming of the Light',
+      `${cap(when(e.year))}the ${n(e.actors[0])} saw the light of ${x.f(e.data.faithId)}, brought by the ${N(e.actors[1])}.`, e);
+    else add('error', 4, 'The Years of Error', `The ${n(e.actors[0])} were led astray by the ${N(e.actors[1])} into ${x.f(e.data.faithId)}.`, e);
+  }
+
+  // Government
+  for (const e of of('new_order').filter(e => us(e, e.actors[0]))) {
+    const L = x.p(e.data.leader), s = n(e.actors[0]), to = e.data.to;
+    if (e.actors[0] === me.id && to === v.order) add('order', 6, ORDER_GLORY[to] || 'The Restoration', {
+      empire: `${L} raised the ${s} to the glory of empire.`,
+      theocracy: `The holy ${L} delivered the ${s} from corruption and ruled in the name of the faith.`,
+      republic: `${L} freed the ${s} from tyranny, and the people ruled themselves.`,
+      military: `General ${L} restored order to the ${s} with a firm hand.`,
+    }[to] || `${L} restored rightful rule over the ${s}.`, e);
+    else if (e.actors[0] === me.id) add('order', 4, ORDER_SHAME[to] || 'The Tyranny',
+      `${L} imposed ${to === 'republic' ? 'the rule of the mob' : to === 'military' ? 'military tyranny' : `a false ${to}`} on the ${s}, and the people suffered under it.`, e);
+    else add('order', 2.5, 'The New Order', `Under ${L}, the ${s} became ${/^[aeiou]/.test(to) ? 'an' : 'a'} ${to === 'military' ? 'military state' : to}.`, e);
+  }
+
+  // The ruling house, and the usurpers before it
+  const house = houseOf(sim, v);
+  for (const e of tl) {
+    if (!us(e, e.actors[0])) continue;
+    if (isHouseFounding(e, house)) {
+      const founder = e.type === 'dynasty_founded' ? e.people[0] : e.type === 'usurpation' ? e.data.general : e.data.claimant;
+      add('house', 5, `The Coming of the ${house}`, `${x.p(founder)} founded the ${house}, which rules the ${n(me.id)} to this day.`, e);
+    } else if (e.type === 'usurpation' || (e.type === 'succession_crisis' && e.data.outcome === 'usurped')) {
+      add('usurpers', 3, 'The Usurpers', `The usurper ${x.p(e.type === 'usurpation' ? e.data.general : e.data.claimant)} seized the throne of the ${n(e.actors[0])}.`, e);
+    }
+  }
+
+  // Plague, always brought by others
+  const plague = of('plague').filter(e => us(e, e.actors[0])).sort((a, b) => b.data.share - a.data.share)[0];
+  const outbreak = of('epidemic').filter(e => us(e, e.actors[0])).sort((a, b) => (b.data.share || 0) - (a.data.share || 0))[0];
+  const sick = plague || outbreak;
+  if (sick && (sick.data.share || 0) >= 0.08) {
+    const id = sick.data.epidemicId;
+    add('plague', 2 + Math.min(6, (sick.data.share || 0) * 25), titleCase(x.e(id, true)),
+      (plague ? `${x.e(id, true)} was brought to the ${n(plague.actors[0])} by the ${N(plague.actors[1])}`
+              : `${x.e(id, true)} broke out among the ${n(outbreak.actors[0])}`) + ((sick.data.share || 0) >= 0.2 ? ', and many died.' : '.'), sick);
+  }
+
+  // Hunger, sent by the gods to the devout
+  const famines = of('famine').filter(e => us(e, e.actors[0]));
+  if (famines.length >= 2) {
+    const pious = v.pious > 0.55;
+    add('hunger', 2 + famines.length, pious ? 'The Years of Wrath' : 'The Hungry Years',
+      `${pious ? 'The gods sent hunger upon' : 'Hunger came to'} the ${n(K1.id)} ${times(famines.length)}.`);
+  }
+
+  // Sages: inventions, and skills that were borrowed but are remembered as invented
+  const arts = [...of('discovery').filter(e => us(e, e.actors[0])).map(e => e.data.tag),
+                ...of('learned').filter(e => us(e, e.actors[0]) && ch.toldText.get(e.id)?.startsWith('The sages')).flatMap(e => e.data.tags)];
+  const firsts = of('discovery').filter(e => us(e, e.actors[0]) && e.data.firstInWorld).length;
+  if (arts.length >= 3 || firsts) {
+    add('sages', 2 + Math.min(6, arts.length * 1.2) + Math.min(4, firsts * 2), 'The Age of Sages',
+      `The sages of the ${n(K1.id)} gave the world ${listNames([...new Set(arts)].map(t => TECH[t].name.toLowerCase()))}.`);
+  }
+
+  // Realms and peoples gathered in
+  for (const e of of('union').filter(e => us(e, e.actors[0]))) {
+    if (e.data.kind === 'inheritance') add('union', 3 + Math.min(4, e.data.cells / 8), 'The Union of Crowns',
+      `The crown of the ${N(e.actors[1])} passed to the ${n(e.actors[0])}, and the two realms became one.`, e);
+    else if (e.data.kind === 'consent') add('union', 3, 'The Gathering of Peoples',
+      `In their hour of need, the ${N(e.actors[1])} sought the protection of the ${n(e.actors[0])}.`, e);
+  }
+  for (const e of of('revolt').filter(e => e.data.rejoined && us(e, e.actors[1]))) {
+    add('homecoming', 4, 'The Homecoming', `Their brothers under the yoke of the ${N(e.actors[0])} rose and returned to the ${n(e.actors[1])}.`, e);
+  }
+
+  // Before the teller existed, with nothing else to say
+  if (K1 !== me) add('forefathers', 2, `The Days of the ${n(K1.id)}`, `In those days the forefathers of the ${n(me.id)} were the ${n(K1.id)}.`);
+
+  const opened = ch.opening?.event;
+  for (const t of out) if (ch.index > 0 && opened && t.ev === opened) t.score += 2;
+  return out.sort((a, b) => b.score - a.score);
+}
+
+/**
+ * The history book as one society tells it: its own ages, its own heroes, its own silences.
+ * Covers the teller's line from the first band to the telling year (asOf.year, or the end of the run,
+ * or the teller's own end).
+ * @param {Object} teller   a society
+ * @param {AsOf} [asOf]     as in perspective.js: tell it as it was told in an earlier year
+ * @returns {{from, to, teller:number, tellerName:string, chapters:Object[]}}  chapters as in writeHistory, plus
+ *   legend (told only in legend), silences (what this chapter leaves out, as a phrase, or null); events carry form and year
+ */
+export function writeHistoryAs(sim, teller, n, x, asOf = null) {
+  if (!sim.chronicle.events.some(e => e.importance !== undefined)) annotateImportance(sim.chronicle);
+  const v = voiceOf(sim, teller, asOf);
+  const until = Math.max(1, Math.min(asOf?.year ?? sim.year, teller.extinct ? teller.endedYear : sim.year));
+  const toldList = chronicleOf(sim, teller, n, x, until, asOf);
+  const told = new Map(toldList.map(t => [t.event.id, t]));
+  const concerned = sim.chronicle.events.filter(e => e.year <= until && !e.data?.minor && concerns(v, e));
+  const N = id => nameOther(sim, v, n, id);
+  const bounds = chapterBounds(sim, tellerPoints(sim, v, concerned, until), until);
+  const wy = writingYear(v);
+  const written = y => wy !== null && y >= wy;
+  const toldText = new Map(toldList.map(t => [t.event.id, t.text]));
+  const starts = [{ year: 0, key: 'beginning', event: concerned[0], data: {} }, ...bounds];
+  const used = new Set();
+  const chapters = starts.map((opening, i) => {
+    const from = opening.year, last = i === starts.length - 1, to = last ? until : starts[i + 1].year;
+    const ch = { index: i, numeral: ROMAN[i] || String(i + 1), from, to, opening, last, toldText,
+                 legend: !written(Math.max(from, to - 1)) };
+    const evs = concerned.filter(e => e.year >= from && (last ? e.year <= to : e.year < to));
+    const tl = evs.filter(e => told.has(e.id));
+    const th = tellerThreads(sim, v, ch, evs, tl, n, N, x, written);
+    const lead = th.find(t => !used.has(t.title)) || null;
+    ch.title = lead ? lead.title : `Years ${from} to ${to}`;
+    used.add(ch.title);
+
+    const told3 = [lead, ...th.filter(t => t !== lead)].filter(Boolean).filter((t, k, a) => a.findIndex(u => u.key === t.key) === k).slice(0, 3);
+    told3.splice(1, Infinity, ...told3.slice(1).filter(t => t.key !== 'forefathers')
+      .sort((a, b) => (a.ev?.year ?? Infinity) - (b.ev?.year ?? Infinity)));
+    const summary = told3.map(t => t.sentence);
+    // How the teller's people stood at the end of the age (records only: legends keep no counts)
+    const K1 = keeperAt(v.chain, Math.max(from, to - 1));
+    const r = censusAt(sim, to).realms.find(x => x[0] === K1.id);
+    if (last && teller.extinct) summary.push(`Here the records of the ${n(teller.id)} fall silent.`);
+    else if (!ch.legend && i > 0) summary.push(r
+      ? `${last ? `So stand the ${n(K1.id)} in ${to}` : `By ${to} the ${n(K1.id)} held`}${last ? ': ' : ' '}${count(r[1], 'province')} and about ${num(r[2])} souls.`
+      : `${last ? `In ${to}` : `By ${to}`} the ${n(K1.id)} still roamed the land as wanderers.`);
+    ch.summary = summary;
+
+    const ot = opening.event && told.get(opening.event.id);
+    ch.epigraph = i > 0 && ot && !told3.some(t => t.ev === opening.event) ? { event: opening.event, text: ot.text, form: ot.form, year: ot.year } : null;
+
+    // Key events, in the teller's words
+    const perType = {};
+    ch.events = tl.filter(e => e.importance >= 2).map(e => ({ e, score: e.importance * 10 + (e === opening.event ? 50 : 0) +
+        (e.actors.some(a => v.ids.has(a)) ? 6 : 0) + (e.data.firstInWorld ? 5 : 0) }))
+      .sort((a, b) => b.score - a.score || a.e.id - b.e.id)
+      .filter(({ e }) => (perType[e.type] = (perType[e.type] || 0) + 1) <= 3).slice(0, 8)
+      .map(({ e }) => e).sort((a, b) => a.id - b.id).map(e => ({ event: e, ...told.get(e.id) }));
+    ch.figures = figures(sim, tl, n, x, 3, v.ids);
+
+    // What the teller leaves out of this age (an editor's note; the teller would never say it)
+    const hidden = {};
+    for (const e of evs) if (!told.has(e.id) && e.importance >= 2) hidden[e.type] = (hidden[e.type] || 0) + 1;
+    const parts = Object.entries(hidden).map(([t, k]) => {
+      const [one, many] = SILENCE[t] || [t.replace(/_/g, ' '), `${t.replace(/_/g, ' ')}s`];
+      return k === 1 ? `${/^[aeiou]/.test(one) ? 'an' : 'a'} ${one}` : count(k, one, many);
+    });
+    ch.silences = parts.length ? listNames(parts) : null;
+    ch.threads = th.map(t => ({ key: t.key, score: +t.score.toFixed(1) }));
+    delete ch.toldText; delete ch.last;
+    return ch;
+  });
+  return { from: 0, to: until, teller: teller.id, tellerName: teller.name, chapters };
+}
+
 /** The book as Markdown (with plain names), for the terminal and for downloading */
 export function historyToMarkdown(book, worldName = 'the World') {
-  const lines = [`# A History of ${worldName}`, '', `*Years ${book.from} to ${book.to}, in ${book.chapters.length} chapters.*`, ''];
+  const lines = book.teller
+    ? [`# The Book of the ${book.tellerName}`, '', `*The history of ${worldName} as the ${book.tellerName} tell it in ${book.to}, in ${book.chapters.length} chapters.*`, '']
+    : [`# A History of ${worldName}`, '', `*Years ${book.from} to ${book.to}, in ${book.chapters.length} chapters.*`, ''];
+  const yr = k => (k.form === 'legend' ? `c. ${k.year}` : k.event.year);
   for (const ch of book.chapters) {
     lines.push(`## ${ch.numeral}. ${ch.title}`, `*Years ${ch.from}–${ch.to}*`, '');
-    if (ch.epigraph) lines.push(`> ${ch.epigraph.event.year}. ${ch.epigraph.text}`, '');
+    if (ch.epigraph) lines.push(`> ${yr(ch.epigraph)}. ${ch.epigraph.text}`, '');
     lines.push(ch.summary.join(' '), '');
-    if (ch.events.length) { lines.push('**Key events**', ''); for (const k of ch.events) lines.push(`- **${k.event.year}.** ${k.text}`); lines.push(''); }
+    if (ch.events.length) { lines.push('**Key events**', ''); for (const k of ch.events) lines.push(`- **${yr(k)}.** ${k.text}${k.form === 'legend' ? ' *(legend)*' : ''}`); lines.push(''); }
     if (ch.figures.length) { lines.push('**Figures of the age**', ''); for (const f of ch.figures) lines.push(`- ${f.text}`); lines.push(''); }
+    if (ch.silences) lines.push(`*Editor's note: this chapter leaves out ${ch.silences}.*`, '');
   }
   return lines.join('\n');
 }

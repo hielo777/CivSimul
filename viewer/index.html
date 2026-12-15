@@ -90,11 +90,17 @@
       </section>
 
       <section id="tab-history" class="tab" hidden>
-        <div class="book-head">
-          <h2 id="book-title">A History of the World</h2>
-          <button type="button" id="export-book" title="Download the whole book as a Markdown file">Export book ⤓</button>
+        <div class="filters">
+          <label>Told by
+            <select id="book-voice">
+              <option value="truth" selected>The true history</option>
+              <option value="selected">The selected society</option>
+            </select>
+          </label>
+          <button type="button" id="export-book" title="Download the book as shown, as a Markdown file">Export book ⤓</button>
         </div>
-        <p class="hint">Each age begins at a turning point. Click a chapter's years to see the map at the start of that age.</p>
+        <h2 id="book-title" class="book-title">A History of the World</h2>
+        <p id="book-note" class="hint">Each age begins at a turning point. Click a chapter's years to see the map at the start of that age.</p>
         <div id="book" class="book"></div>
       </section>
 

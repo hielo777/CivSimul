@@ -46,7 +46,7 @@ export function lineage(sim, s) {
 }
 
 /** Whose memory the teller inherits for a given year: itself, or the ancestor it had not yet left */
-const keeperAt = (chain, year) => chain.find(c => c.foundedYear <= year) || chain[chain.length - 1];
+export const keeperAt = (chain, year) => chain.find(c => c.foundedYear <= year) || chain[chain.length - 1];
 
 /** How a society tells its history: who "we" are, how proud, which faith and which ruling house */
 export function voiceOf(sim, teller, asOf = null) {
@@ -71,7 +71,7 @@ const alliedIn = (sim, a, b, year) => (sim.alliances || []).some(x =>
   ((x.a === a && x.b === b) || (x.a === b && x.b === a)) && x.since <= year && (x.ended === null || x.ended > year));
 
 /** Does this event belong in the teller's chronicle? */
-function concerns(v, e) {
+export function concerns(v, e) {
   const keeper = keeperAt(v.chain, e.year);
   if (e.actors.includes(keeper.id)) return true;
   // The founding of the teller's own faith is told even when it happened elsewhere
@@ -94,6 +94,24 @@ function swell(data, factor) {
 const roundish = x => { if (x < 10) return Math.round(x); const p = 10 ** (Math.floor(Math.log10(x)) - 1); return Math.round(x / p) * p; };
 const num = x => roundish(x).toLocaleString('en-US');
 
+/** Another society's name as the teller says it: allied, kindred, treacherous, heathen or barbarian */
+export function nameOther(sim, v, n, id) {
+  const ancestors = i => v.ids.has(i);
+  if (ancestors(id)) return n(id);
+  const o = v.stateOf(id) || byId(sim, id); // as they were in the telling year, if known
+  if (!o) return n(id);
+  const rel = getRelation(sim, v.teller.id, id);
+  let adj = '';
+  const grudge = rel ? grievanceOf(rel, v.teller.id) : 0;
+  if (alliedIn(sim, v.teller.id, id, v.year)) adj = 'allied';
+  else if (rel && rel.kinship > 0.5) adj = 'kindred';
+  else if (grudge > 0.25) adj = 'treacherous';
+  // Other faiths are "heathen" to the devout, and to anyone they have a quarrel with
+  else if (o.faithId && v.faithId && o.faithId !== v.faithId && (v.pious > 0.7 || (v.pious > 0.45 && grudge > 0.1))) adj = 'heathen';
+  else if (o.lifestyle === 'nomadic' && (v.stateOf(v.teller.id) || v.teller).lifestyle === 'settled') adj = 'barbarian';
+  return adj ? `${adj} ${n(id)}` : n(id);
+}
+
 /**
  * Tell one event as the teller would.
  * @returns {{text:string, form:'record'|'legend', year:number}|null}  null when the teller leaves it out
@@ -110,22 +128,7 @@ export function tellAs(sim, v, e, n, x) {
   const us = id => v.ids.has(id) && keeperAt(v.chain, e.year).id === id;
   const ancestors = id => v.ids.has(id);
 
-  // Names of others carry the teller's feelings about them
-  const N = id => {
-    if (ancestors(id)) return n(id);
-    const o = v.stateOf(id) || byId(sim, id); // as they were in the telling year, if known
-    if (!o) return n(id);
-    const rel = getRelation(sim, v.teller.id, id);
-    let adj = '';
-    const grudge = rel ? grievanceOf(rel, v.teller.id) : 0;
-    if (alliedIn(sim, v.teller.id, id, v.year)) adj = 'allied';
-    else if (rel && rel.kinship > 0.5) adj = 'kindred';
-    else if (grudge > 0.25) adj = 'treacherous';
-    // Other faiths are "heathen" to the devout, and to anyone they have a quarrel with
-    else if (o.faithId && v.faithId && o.faithId !== v.faithId && (v.pious > 0.7 || (v.pious > 0.45 && grudge > 0.1))) adj = 'heathen';
-    else if (o.lifestyle === 'nomadic' && (v.stateOf(v.teller.id) || v.teller).lifestyle === 'settled') adj = 'barbarian';
-    return adj ? `${adj} ${n(id)}` : n(id);
-  };
+  const N = id => nameOther(sim, v, n, id);
   const out = text => (text ? { text, form: written ? 'record' : 'legend', year } : null);
   const leaveOut = p => r(9) < p * v.bias * 2; // shameful events are left out, more often by proud peoples
   const plain = () => out(NARRATE[e.type] ? NARRATE[e.type](ev, N, x) : e.type);

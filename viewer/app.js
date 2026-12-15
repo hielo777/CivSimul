@@ -5,7 +5,7 @@
 import {
   createSim, step, NARRATE, BIOMES, TECH, totalPopulation, fullName, personById,
   annotateImportance, ORDERS, rulerTitle, alliesOf, chronicleOf, accountsOf, navalStrength,
-  writeHistory, historyToMarkdown,
+  writeHistory, writeHistoryAs, historyToMarkdown,
 } from '../index.js';
 
 /* ---------- constants ---------- */
@@ -28,7 +28,7 @@ const state = {
   sim: null, snaps: [], years: 1000, t: 1000, seed: null,
   mode: 'political', selected: null, focusEvent: null,
   minImportance: 3, onlySelected: false, limit: 250, voice: 'truth',
-  playing: false, playTimer: null, filtered: null, book: null,
+  playing: false, playTimer: null, filtered: null, book: null, bookVoice: 'truth', tellerBook: null,
 };
 
 const $ = sel => document.querySelector(sel);
@@ -118,6 +118,7 @@ async function run(seed, years, continents = 2) {
   annotateImportance(sim.chronicle);
   Object.assign(state, { sim, snaps, years, seed, t: years, selected: null, focusEvent: null, filtered: null, limit: 250 });
   state.book = writeHistory(sim, linkSoc, X);
+  state.tellerBook = null;
   const slider = $('#year');
   slider.max = years;
   slider.value = years;
@@ -445,11 +446,11 @@ function filteredEvents() {
  * with that year's faith, government, ruler and allies (perspective.js, asOf).
  * A society that had already ended speaks as it was at its end.
  */
-function asOfView(s) {
-  const snap = snapAt(state.t), now = snap.soc.get(s.id);
+function asOfView(s, t = state.t) {
+  const snap = snapAt(t), now = snap.soc.get(s.id);
   const stateOf = id => snap.soc.get(id) || null;
-  if (!now) return { year: Math.min(state.t, s.endedYear ?? state.t), stateOf: id => (id === s.id ? s : stateOf(id)) };
-  return { year: state.t, faithId: now.faithId, order: now.order, rulerId: now.rulerId, stateOf };
+  if (!now) return { year: Math.min(t, s.endedYear ?? t), stateOf: id => (id === s.id ? s : stateOf(id)) };
+  return { year: t, faithId: now.faithId, order: now.order, rulerId: now.rulerId, stateOf };
 }
 
 /** The selected society's own chronicle: legends, partisan records, and what it leaves out (perspective.js) */
@@ -506,45 +507,71 @@ function showTab(name) {
 
 /* ---------- the history book ---------- */
 
-const chapterAt = t => state.book.chapters.find((c, i, a) => t >= c.from && (t < c.to || i === a.length - 1));
+/** The book shown: the true history, or the selected society's own book as it tells it at the end of the run
+ *  (or at its own end). It doesn't follow the timeline, so jumping to a chapter keeps the book whole. */
+function shownBook() {
+  if (state.bookVoice !== 'selected' || state.selected === null) return state.book;
+  if (state.tellerBook?.teller !== state.selected) {
+    const s = society(state.selected);
+    state.tellerBook = writeHistoryAs(state.sim, s, linkSoc, X, asOfView(s, state.years));
+  }
+  return state.tellerBook;
+}
+const chapterAt = (book, t) => book.chapters.find((c, i, a) => t >= c.from && (t < c.to || i === a.length - 1)) ?? null;
+const bookYear = k => (k.form === 'legend' ? `c. ${k.year}` : k.event.year);
 
 /** The ages as a band under the timeline */
 function renderEras() {
-  const cur = chapterAt(state.t);
-  $('#eras').innerHTML = state.book.chapters.map(c =>
+  const book = shownBook();
+  const cur = chapterAt(book, state.t);
+  $('#eras').innerHTML = book.chapters.map(c =>
     `<button class="era${c === cur ? ' now' : ''}" data-chapter="${c.index}" style="left:${pct(c.from, 0, state.years)};width:${pct(c.to, c.from, c.from + state.years)}" ` +
     `title="${esc(`${c.numeral}. ${c.title.replace(/<[^>]+>/g, '')} (${c.from}–${c.to})`)}">${c.numeral}</button>`).join('');
 }
 
 function renderBook() {
-  const cur = chapterAt(state.t);
-  $('#book-title').textContent = `A History of World ${state.seed}`;
-  $('#book').innerHTML = state.book.chapters.map(c => `
+  const book = shownBook();
+  const cur = chapterAt(book, state.t);
+  const teller = book.teller ? society(book.teller) : null;
+  if (teller) {
+    $('#book-title').innerHTML = `The Book of the ${linkSoc(teller.id)}`;
+    $('#book-note').innerHTML = `The history of the world as the ${linkSoc(teller.id)} tell it in ${book.to}: their own ages, heroes and enemies. ` +
+      'Dates marked c. are legends from before they could write. The editor\'s notes say what each chapter leaves out. Pick “The true history” to compare.';
+  } else {
+    $('#book-title').textContent = `A History of World ${state.seed}`;
+    $('#book-note').innerHTML = state.bookVoice === 'selected'
+      ? 'Select a society to read the history as it tells it.'
+      : 'Each age begins at a turning point. Click a chapter\'s years to see the map at the start of that age.';
+  }
+  $('#book').innerHTML = book.chapters.map(c => `
     <article class="chapter${c === cur ? ' now' : ''}${c.from > state.t ? ' later' : ''}" id="chapter-${c.index}">
       <h3><span class="num">${c.numeral}.</span> ${c.title}</h3>
       <p class="sub"><a href="#" data-chapter="${c.index}">Years ${c.from}–${c.to}</a>${c === cur ? ' · <b>the age shown on the map</b>' : ''}</p>
-      ${c.epigraph ? `<blockquote data-ev="${c.epigraph.event.id}"><span class="yr">${c.epigraph.event.year}</span> ${c.epigraph.text}</blockquote>` : ''}
+      ${c.epigraph ? `<blockquote data-ev="${c.epigraph.event.id}"><span class="yr">${bookYear(c.epigraph)}</span> ${c.epigraph.text}</blockquote>` : ''}
       <p class="summary">${c.summary.join(' ')}</p>
       ${c.events.length ? `<h4>Key events</h4><ul class="events">${c.events.map(k =>
-        `<li data-ev="${k.event.id}"><span class="yr">${k.event.year}</span>${k.text}</li>`).join('')}</ul>` : ''}
+        `<li data-ev="${k.event.id}"${k.form === 'legend' ? ' class="legend"' : ''}><span class="yr">${bookYear(k)}</span>${k.text}</li>`).join('')}</ul>` : ''}
       ${c.figures.length ? `<h4>Figures of the age</h4><ul class="figures">${c.figures.map(f => `<li>${f.text}</li>`).join('')}</ul>` : ''}
+      ${c.silences ? `<p class="silence">Editor's note: this chapter leaves out ${c.silences}.</p>` : ''}
     </article>`).join('');
 }
 
 function goToChapter(i) {
-  const c = state.book.chapters[i];
+  const c = shownBook().chapters[i];
   stopPlaying();
-  setYear(c.from);
+  setYear(Math.min(c.to, Math.ceil(c.from / SNAP_EVERY) * SNAP_EVERY)); // the map is kept every 5 years: the first one inside the age
   showTab('history');
   $(`#chapter-${i}`)?.scrollIntoView({ block: 'start' });
 }
 
 function exportBook() {
-  const text = historyToMarkdown(writeHistory(state.sim, plainSoc, PLAIN), `World ${state.seed}`) +
-    `\n---\n*Civ Simul · seed ${state.seed} · ${state.years} years*\n`;
+  const shown = shownBook();
+  const teller = shown.teller ? society(shown.teller) : null;
+  const book = teller ? writeHistoryAs(state.sim, teller, plainSoc, PLAIN, asOfView(teller, state.years)) : writeHistory(state.sim, plainSoc, PLAIN);
+  const text = historyToMarkdown(book, `World ${state.seed}`) + `\n---\n*Civ Simul · seed ${state.seed} · ${state.years} years*\n`;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
-  a.download = `civ-simul-seed${state.seed}-history-book.md`;
+  a.download = `civ-simul-seed${state.seed}-${teller ? `book-of-the-${teller.name.toLowerCase()}` : 'history-book'}.md`;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
@@ -916,6 +943,7 @@ $('#only-selected').addEventListener('change', e => { state.onlySelected = e.tar
 $('#voice').addEventListener('change', e => { state.voice = e.target.value; renderChronicle(); });
 $('#export').addEventListener('click', () => state.sim && exportChronicle());
 $('#export-book').addEventListener('click', () => state.sim && exportBook());
+$('#book-voice').addEventListener('change', e => { state.bookVoice = e.target.value; renderEras(); renderBook(); });
 window.addEventListener('resize', () => state.mode === 'lineage' && state.sim && renderLineage());
 $('#show-earlier').addEventListener('click', () => { state.limit += 500; renderChronicle(false); });
 $('#random-seed').addEventListener('click', () => { $('#seed').value = 1 + Math.floor(Math.random() * 99999); });

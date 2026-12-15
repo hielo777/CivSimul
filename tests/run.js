@@ -9,12 +9,13 @@
  *    and every society can tell its own history (perspective.js)
  *  - importance scores are 0–3
  *  - the history book: chapters cover the whole run without gaps, every chapter has a title and summary,
- *    no text says undefined or NaN, and the same world always gets the same book
+ *    no text says undefined or NaN, and the same world always gets the same book; the same for the book
+ *    as every other society tells it (now, and as told in an earlier year)
  * Balance (how history feels) is checked separately by tools/balance.js.
  */
 import {
   createSim, step, NARRATE, annotateImportance, chronicleOf, accountsOf, fullName, personById, totalPopulation,
-  writeHistory, historyToMarkdown,
+  writeHistory, writeHistoryAs, historyToMarkdown,
 } from '../index.js';
 
 const SEEDS = [1, 2, 3, 7, 42];
@@ -96,6 +97,19 @@ function bookChecks(sim, seed) {
   check(new Set(ch.map(c => c.title)).size === ch.length, seed, () => 'two chapters share a title');
   check(!/undefined|NaN|null|\[object/.test(md), seed, () => `book text: ${md.match(/.{0,60}(undefined|NaN|null|\[object).{0,30}/)?.[0]}`);
   check(md === historyToMarkdown(writeHistory(sim, n, x)), seed, () => 'the book differs when written twice');
+
+  // The book as societies tell it
+  sim.societies.filter((s, i) => i % 2 === 0).forEach(s => {
+    for (const asOf of [null, { year: Math.max(s.foundedYear + 1, Math.round(sim.year / 2)) }]) {
+      let b, text = '';
+      try { b = writeHistoryAs(sim, s, n, x, asOf); text = historyToMarkdown(b); } catch (err) { return fail(seed, `${s.name}'s book: ${err.message}`); }
+      const c = b.chapters, who = `${s.name}'s book${asOf ? ` as of ${asOf.year}` : ''}`;
+      check(c[0].from === 0 && c.at(-1).to === b.to && c.every((k, i) => !i || k.from === c[i - 1].to), seed, () => `${who}: chapters don't cover 0–${b.to}`);
+      check(new Set(c.map(k => k.title)).size === c.length && c.every(k => k.summary.length), seed, () => `${who}: a repeated title or empty chapter`);
+      check(!/undefined|NaN|null|\[object/.test(text), seed, () => `${who}: ${text.match(/.{0,60}(undefined|NaN|null|\[object).{0,30}/)?.[0]}`);
+      check(text === historyToMarkdown(writeHistoryAs(sim, s, n, x, asOf)), seed, () => `${who} differs when written twice`);
+    }
+  });
 }
 
 const t0 = Date.now();

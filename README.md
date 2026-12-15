@@ -20,7 +20,7 @@ The simulation runs in the page. Choose a seed and a length, then explore:
 - **Details:** pages for societies, people, ruling houses and events. An event's page shows why it happened (its chain of causes), how each side tells it, and what it led to. A person's page has a timeline of their life with the events they took part in; a ruling house's page shows each reign on a timeline.
 - **Told by:** switch the chronicle from the true history to the selected society's own chronicle (see *Biased chronicles*).
 - **Export chronicle:** downloads the chronicle exactly as shown (filters, year and teller) as a Markdown file.
-- **History:** the whole run as a book of chapters, one per age (see *The history book*). The ages also appear as a band under the timeline; click one, or a chapter's years, to see the map at the start of that age. **Export book** downloads it as Markdown.
+- **History:** the whole run as a book of chapters, one per age (see *The history book*). The ages also appear as a band under the timeline; click one, or a chapter's years, to see the map at the start of that age. **Told by → The selected society** shows the selected society's own book instead (see below). **Export book** downloads the book shown as Markdown.
 - The address bar keeps the seed (`#seed=42&years=1000`), so a link reopens the same world.
 
 `npm run build` writes `dist/civ-simul.html`, a single self-contained file that opens straight from disk and can be shared.
@@ -50,6 +50,7 @@ node demo.js [seed] [years] [--tree] [--as=<society>] [--book]
 node demo.js 42 1000 --tree
 node demo.js 7 1000 --as=Qufi         # history as the Qufi tell it
 node demo.js 42 1000 --book           # the history book, as Markdown
+node demo.js 42 1000 --book --as=Mago # the book as the Mago tell it
 ```
 
 The same seed always gives the same history.
@@ -76,7 +77,7 @@ The same seed always gives the same history.
 | `src/disasters.js` | Droughts, floods, storms, earthquakes, volcanoes |
 | `src/unrest.js` | Happiness, secession, dissolution, collapse of great realms |
 | `src/peoples.js` | Peoples inside states: minorities, assimilation, revolts and revived nations |
-| `src/history.js` | The history book: divides a run into ages and writes each as a chapter |
+| `src/history.js` | The history book: divides a run into ages and writes each as a chapter; also the book as one society tells it |
 | `src/conflict.js` | Contact, war (by land and across the sea), conquest |
 | `src/individuals.js` | Notable people, dynasties, faiths |
 | `src/orderTypes.js` | Forms of government and their effects (pure data) |
@@ -224,7 +225,14 @@ Accounts are made when the history is read, and the same teller always tells an 
 2. **Each age is read for its threads:** a rising power, the fall or decline of the greatest realm, a long and costly rivalry, an age of war or a long peace, a new faith and how far it spread, a plague, hunger, realms breaking apart, conquered peoples restored, new arts, voyages, unions of crowns. War, hunger and breakups count as remarkable only against the rest of the history, per people and per soul, so a crowded late world is not always "an age of war". The strongest thread names the chapter (no two chapters share a title), and the strongest three write its summary, which ends with how the world stood: peoples, souls and the greatest realm.
 3. **Key events and figures:** up to eight events, favouring the major ones and those of the main threads; and three figures of the age, with what they did in it (founded a faith, invented iron working, conquered the X, led three wars and won two).
 
-The book uses the true history, not any society's version, and the same world always gets the same book. It draws on `sim.census`, a count of peoples, souls and realm sizes taken every 10 years; the census uses no randomness, so it changes nothing that happens. `historyToMarkdown(book)` gives it as text.
+**As one society tells it.** `writeHistoryAs(sim, teller, n, x, asOf)` writes the book a society would write about itself, from the first band to the telling year, through its own line of forefathers (the Mago descend from the Ashashsa, the Sasho, the Veri and the first band, and their book passes through each):
+- **Its own ages.** Chapters begin at the teller's turning points: its own founding and its forefathers', the year its line learned to write, the first fields, the coming of its present faith, changes of government, the founding of the house that rules it, great conquests, collapses, plagues and unions.
+- **Legend and record.** Chapters from before the line could write are told as legend: no counts, "long ago", dates marked c. Writing gets a chapter of its own ("The Coming of Letters").
+- **Its own voice.** Titles and summaries take the teller's side: "The Liberation" for a secession, "Out of the Ruins" for rising from a collapsed realm, "The Revelation" for the founding of its faith (even among another people), "The Years of Error" for a faith it later left. Its present government was founded in glory ("The Freedom of the People"), and the ones before it were "The Rule of the Mob" or "The Military Tyranny". Plagues are brought by foreigners. Wars against its chief enemy count only the victories ("The Wars against the Treacherous Rimama"), and a proud people may leave its time of troubles out entirely. Others carry their epithets: allied, kindred, treacherous, heathen, barbarian.
+- **Key events and figures** come from its own chronicle (the biased accounts above), and the figures of each age are its own people.
+- **Editor's notes.** Each chapter ends with what the teller leaves out ("this chapter leaves out two defeats and a lost province"), so the book can be read against the true one.
+
+The true book uses the true history, and the same world always gets the same book, true or told. It draws on `sim.census`, a count of peoples, souls and realm sizes taken every 10 years; the census uses no randomness, so it changes nothing that happens. `historyToMarkdown(book)` gives it as text.
 
 ## The yearly loop (`src/sim.js`)
 

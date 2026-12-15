@@ -173,9 +173,7 @@ span.chip[title] { cursor: help; }
 .eras .era:nth-child(even) { background: var(--paper-2); }
 .eras .era:hover { color: var(--ink); }
 .eras .era.now { background: var(--accent); border-color: var(--accent); color: #fff; }
-.book-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.book-head h2 { margin: 4px 0; font: 600 19px/1.2 var(--serif); }
-.book-head button { font-size: 12px; padding: 3px 9px; }
+#tab-history .filters button { font-size: 12px; padding: 3px 9px; margin-left: auto; }
 .book .chapter { padding: 10px 0 14px; border-bottom: 1px solid var(--rule); }
 .book .chapter.later { opacity: 0.55; }
 .book .chapter.now { border-left: 3px solid var(--accent); padding-left: 10px; margin-left: -13px; }
@@ -194,3 +192,6 @@ span.chip[title] { cursor: help; }
 .book .events li { padding: 3px 0; font: 14px/1.4 var(--serif); cursor: pointer; }
 .book .events li:hover { background: rgba(142, 47, 31, 0.04); }
 .book .figures li { padding: 3px 0; font: 14px/1.4 var(--serif); }
+.book-title { margin: 8px 0 2px; font: 600 19px/1.2 var(--serif); }
+.book .events li.legend { font-style: italic; }
+.book .silence { margin: 8px 0 0; font: italic 12px var(--sans); color: var(--accent); }
