@@ -1,0 +1,47 @@
+# Publishes the viewer to GitHub Pages on every push to main (and on demand, from the Actions tab).
+# It builds the one-file viewer (node build.js: no packages to install) and serves it as the site's index.html.
+# One-time setup: Settings → Pages → Build and deployment → Source: GitHub Actions.
+name: Publish the viewer
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One publish at a time; a newer push waits for the one under way instead of cancelling it
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Build the viewer
+        run: |
+          node build.js
+          mkdir -p site
+          cp dist/civ-simul.html site/index.html
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
