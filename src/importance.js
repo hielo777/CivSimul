@@ -14,6 +14,7 @@ const BASE = {
   voyage: 2, trade_route: 2, alliance: 2, alliance_broken: 2,
   migration: 1, expansion: 1, knowledge_lost: 1, disaster: 1, ruler_death: 1, learned: 1,
   prophet_death: 1, cultural_shift: 1,
+  horde_rises: 3, horde_breaks: 2, schism: 2, city_founded: 1, great_work: 2, sack: 2, city_ruined: 1,
 };
 
 const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
@@ -38,6 +39,11 @@ export function importance(e, firstInWorld = false) {
     case 'union':      if (e.data.kind === 'consent' && e.data.cells <= 2) v = 2; break;
     // An outbreak is major when it grows into a pandemic; an arrival is notable when it kills a fifth or more
     case 'epidemic':   v = (e.data.totalDeaths || 0) >= 3000 ? 3 : (e.data.totalDeaths || 0) >= 500 ? 2 : 1; break;
+    case 'schism':     if (e.data.joined >= 1 || e.data.loyal >= 4) v = 3; break;
+    case 'city_founded': v = e.data.first ? 3 : e.data.capital ? 2 : 1; break;
+    case 'great_work': if (e.data.first) v = 3; break;
+    case 'sack':       if (e.data.destroyed.length >= 2 || e.data.destroyed.some(w => w.type === 'library')) v = 3; break;
+    case 'city_ruined': if (e.data.works.length) v = 2; break;
     case 'plague':     v = e.data.minor ? 0 : e.data.share >= 0.2 ? 2 : 1; break;
   }
   return v;

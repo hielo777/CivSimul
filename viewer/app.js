@@ -5,7 +5,7 @@
 import {
   createSim, step, NARRATE, BIOMES, TECH, totalPopulation, fullName, personById,
   annotateImportance, ORDERS, rulerTitle, alliesOf, chronicleOf, accountsOf, navalStrength,
-  writeHistory, writeHistoryAs, historyToMarkdown,
+  writeHistory, writeHistoryAs, historyToMarkdown, citiesAt,
 } from '../index.js';
 
 /* ---------- constants ---------- */
@@ -307,6 +307,18 @@ function drawMap() {
     }
   }
 
+  // Cities: small squares, gold where great works stand (cities.js)
+  if (state.mode !== 'lineage') {
+    for (const city of citiesAt(state.sim, state.t)) {
+      const c = cells[city.cellId], x = c.x * CELL + CELL / 2, y = c.y * CELL + CELL / 2;
+      ctx.fillStyle = city.works.length ? '#f2c14e' : '#fffaf0';
+      ctx.strokeStyle = 'rgba(20, 16, 12, 0.9)';
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(x - 4, y + 2, 8, 8);
+      ctx.strokeRect(x - 4, y + 2, 8, 8);
+    }
+  }
+
   // Capitals and names of the largest societies
   const top = [...soc.entries()].sort((a, b) => b[1].pop - a[1].pop).slice(0, 10);
   ctx.font = `600 ${Math.round(CELL * 0.72)}px "Iowan Old Style", Palatino, Georgia, serif`;
@@ -360,8 +372,10 @@ function showTooltip(evt) {
   }
   if (o >= 0) {
     const s = snap.soc.get(o);
-    lines.push(`<b>${esc(society(o).name)}</b> · ${fmt(s.pop)} people · ${s.lifestyle}`);
+    lines.push(`<b>${esc(society(o).name)}</b> · ${fmt(s.pop)} people · ${s.order === 'horde' ? 'a horde' : s.lifestyle}`);
   }
+  const city = citiesAt(state.sim, state.t).find(x => x.cellId === c.id);
+  if (city) lines.push(`City of <b>${esc(city.name)}</b>${city.works.length ? `: ${esc(city.works.join(', '))}` : ''}`);
   tip.innerHTML = lines.join('<br>');
   tip.hidden = false;
   const frame = canvas.parentElement.getBoundingClientRect();
@@ -418,7 +432,7 @@ function renderLegend() {
       'dashed curves lead to whoever took in their people. ' +
       'The red line is the year on the timeline. Click a society to see its own line.</div>';
   } else {
-    el.innerHTML = '<span>Colours are societies; black dots are capitals; red hatching = epidemic. Click a society to follow it.</span>';
+    el.innerHTML = '<span>Colours are societies; black dots are capitals; squares are cities (gold: with great works); red hatching = epidemic. Click a society to follow it.</span>';
   }
 }
 
@@ -767,6 +781,8 @@ function showSociety(id) {
       <dt>Food</dt><dd>land ${Math.round(now.pressure * 100)}% full · ${now.granaries
         ? `granaries hold ${(now.stores / Math.max(now.pop, 1)).toFixed(1)} years' food` : 'no granaries'}</dd>
       <dt>Peoples</dt><dd>${peoplesText(id, now, snap)}</dd>
+      <dt>Cities</dt><dd>${citiesAt(sim, state.t).filter(c => snap.owners[c.cellId] === id)
+        .map(c => `${esc(c.name)}${c.works.length ? ` <span class="note">(${esc(c.works.join(', '))})</span>` : ''}`).join(' · ') || 'none'}</dd>
       <dt>Fleet</dt><dd>${fleetText(now, snap)}</dd>
       <dt>Government</dt><dd>${ORDERS[now.order].label} since ${now.orderSince} · legitimacy ${Math.round(now.legitimacy * 100)}%</dd>
       <dt>Faith</dt><dd>${faithName(now.faithId)}</dd>

@@ -18,6 +18,10 @@ function deathText(e) {
   return `; about ${d.toLocaleString('en-US')} die${part ? ` (${part})` : ''}.`;
 }
 
+/** What happens to each kind of great work in a sack (cities.js) */
+const RUIN = { walls: () => 'throw down its walls', temple: () => 'desecrate its great temple', palace: w => `loot ${w.name}`,
+               library: () => 'burn its great library', harbour: () => 'burn its harbour' };
+
 export const NARRATE = {
   founding:       (e, n) => `${n(e.actors[0])} appear as a band of ${e.data.population} nomads.`,
   discovery:      (e, n, x) => e.data.inventor
@@ -61,6 +65,8 @@ export const NARRATE = {
       return `The ${n(a)}${led(a)} sail against the ${n(d)}${led(d)}${aided}; ` +
         (e.data.landed ? `they ${end}` : end) + `. About ${deaths} die.` + fallen;
     }
+    if (e.data.raid && e.data.winner === a)
+      return `The horsemen of the ${n(a)}${led(a)} raid the ${n(d)}${led(d)}${aided}, and ride home with grain and ${e.data.raid.captives} captives. About ${deaths} die.` + fallen;
     return `The ${n(a)}${led(a)} attack the ${n(d)}${led(d)}${aided}; ` +
       (e.data.winner === a ? `the ${n(a)} win` + (e.data.cellsTaken ? ` and take ${e.data.cellsTaken} cell(s)` : '')
                            : 'the attack is repelled') + `. About ${deaths} die.` + fallen;
@@ -141,5 +147,21 @@ export const NARRATE = {
   conversion:        (e, n, x) => `The ${n(e.actors[0])} adopt ${x.f(e.data.faithId)} from the ${n(e.actors[1])}` +
                                   (e.data.from ? `, abandoning ${x.f(e.data.from)}.` : '.'),
   cultural_shift:    (e, n, x) => `${x.p(e.people[0])} turns the ${n(e.actors[0])} toward ${e.data.label}.`,
+  horde_rises:       (e, n, x) => `${x.p(e.data.khan)} becomes khan of the ${n(e.actors[0])} and unites the ${listNames(e.actors.slice(1).map(n))} ` +
+                                  `into one great horde of about ${e.data.population.toLocaleString('en-US')} people.`,
+  horde_breaks:      (e, n, x) => `${e.data.khan ? `With the death of ${x.p(e.data.khan)}, t` : 'T'}he horde of the ${n(e.actors[0])} breaks apart` +
+                                  (e.actors.length > 1 ? `; the ${listNames(e.actors.slice(1).map(n))} ride their own way.` : '.'),
+  schism:            (e, n, x) => `${x.p(e.people[0])} breaks with ${x.f(e.data.from)} among the ${n(e.actors[0])} and preaches ${x.f(e.data.faithId)}` +
+                                  (e.actors.length > 1 ? `; the ${listNames(e.actors.slice(1).map(n))} follow at once.` : '.'),
+
+  // --- Cities and great works
+  city_founded:      (e, n) => e.data.capital ? `The capital of the ${n(e.actors[0])} grows into the city of ${e.data.city}.`
+                                              : `The city of ${e.data.city} grows up in the land of the ${n(e.actors[0])}.`,
+  great_work:        (e, n, x) => `${e.data.builder ? `Under ${x.p(e.data.builder)}, t` : 'T'}he ${n(e.actors[0])} build ${e.data.name}` +
+                                  (e.data.name.endsWith(e.data.city) ? '.' : ` in ${e.data.city}.`),
+  sack:              (e, n) => `The ${n(e.actors[0])} sack ${e.data.city}` +
+                                (e.data.destroyed.length ? ` and ${listNames(e.data.destroyed.map(w => RUIN[w.type](w)))}.` : '.'),
+  city_ruined:       (e, n) => `${e.data.city}, once a city of the ${n(e.actors[0])}, is abandoned and falls into ruin` +
+                                (e.data.works.length ? `, with ${listNames(e.data.works)}.` : '.'),
   martyrdom:         (e, n, x) => `${x.p(e.people[0])} of the ${n(e.actors[0])} dies a martyr resisting the ${n(e.actors[1])}.`,
 };

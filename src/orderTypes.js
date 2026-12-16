@@ -26,6 +26,8 @@ export const ORDERS = {
                war: 0.8, holyWar: 2, military: 1,   happiness: 0.04,  discovery: 0.8, trade: 1,   admin: 1,   crisis: 0.5, decay: 0.8 },
   republic:  { label: 'Republic',      title: ['consul', 'consul'],             colour: [50, 120, 170],
                war: 0.7, holyWar: 1, military: 1,   happiness: 0.03,  discovery: 1.3, trade: 1.5, admin: 1.3, crisis: 0,   decay: 1 },
+  horde:     { label: 'Horde',         title: ['khan', 'khatun'],               colour: [196, 122, 40],
+               war: 2.2, holyWar: 1, military: 1.3, happiness: 0,     discovery: 0.8, trade: 0.8, admin: 1.2, crisis: 2,   decay: 2.5 },
   military:  { label: 'Military rule', title: ['warlord', 'warlord'],           colour: [70, 70, 70],
                war: 1.5, holyWar: 1, military: 1.2, happiness: -0.08, discovery: 1,   trade: 1,   admin: 1,   crisis: 1.5, decay: 2 },
 };

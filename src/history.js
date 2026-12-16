@@ -62,6 +62,10 @@ function turningPoints(sim) {
       case 'new_order': if (e.data.to === 'empire') add(e.year, 3, 'empire', e); break;
       case 'conquest': if (e.data.absorbed >= 1500) add(e.year, 3, 'conquest', e); break;
       case 'union': if (e.data.kind === 'inheritance' && e.data.cells >= 5) add(e.year, 2, 'union', e); break;
+      case 'horde_rises': add(e.year, 4, 'horde', e); break;
+      case 'city_founded': if (e.data.first) add(e.year, 4, 'city', e); break;
+      case 'schism': if (e.importance >= 3) add(e.year, 3, 'schism', e); break;
+      case 'sack': if (e.importance >= 3) add(e.year, 3, 'sack', e); break;
     }
   }
   // A new greatest power: a different realm leads for 30 years running
@@ -292,7 +296,7 @@ function threads(sim, ch, evs, n, x, stats) {
   const revived = of('revolt').filter(e => e.data.revived);
   if (revived.length >= 2) {
     add('revival', 2 + revived.length, 'The Return of the Lost Peoples',
-      `Conquered peoples rose again: the ${listNames(revived.slice(0, 4).map(e => n(e.actors[1])))} won back their freedom.`,
+      `Conquered peoples rose again: the ${listNames([...new Set(revived.map(e => n(e.actors[1])))].slice(0, 4))} won back their freedom.`,
       revived.map(e => e.actors[1]));
   }
 
@@ -323,6 +327,62 @@ function threads(sim, ch, evs, n, x, stats) {
       (unions.length > 1 ? `, one of ${count(unions.length, 'union')} of crowns.` : '.'), [u.actors[0], u.actors[1]], u);
   }
 
+  // A khan unites the steppe
+  const horde = of('horde_rises').sort((a, b) => b.data.population - a.data.population)[0];
+  if (horde) {
+    const h = horde.actors[0];
+    const won = evs.filter(e => e.type === 'conquest' && e.actors[0] === h && e.year >= horde.year);
+    const broke = evs.find(e => e.type === 'horde_breaks' && e.actors[0] === h && e.year >= horde.year);
+    const settled = evs.find(e => e.type === 'new_order' && e.actors[0] === h && e.data.from === 'horde');
+    add('horde', 5 + won.length * 1.5 + horde.data.tribes * 0.5, `The Horde of ${x.p(horde.data.khan)}`,
+      `In ${horde.year} ${x.p(horde.data.khan)} became khan of the ${n(h)} and united the ${listNames(horde.actors.slice(1).map(n))} into one horde` +
+      (won.length ? `, which conquered the ${listNames(won.slice(0, 4).map(e => n(e.actors[1])))}` : '') +
+      (settled ? `; the khans settled in the conquered lands and ruled them as emperors.`
+               : broke ? `; it broke apart on ${broke.data.khan === horde.data.khan ? 'his' : 'the khan\'s'} death in ${broke.year}.` : '.'), [h], horde);
+  }
+  const raids = evs.filter(e => e.type === 'war' && e.data.raid && !e.data.bySea);
+  if (raids.length >= 4) {
+    const [top] = byActor(raids).sort((a, b) => b[1].length - a[1].length || a[0] - b[0])[0];
+    add('raids', 2 + Math.min(5, raids.length * 0.5), 'The Years of the Raiders',
+      `Horsemen from the steppe raided settled lands ${times(raids.length)}, the ${n(top)} most often.`, [top]);
+  }
+
+  // A great faith splits
+  const schism = of('schism').sort((a, b) => b.data.joined - a.data.joined || a.id - b.id)[0];
+  if (schism) {
+    const fid = schism.data.faithId;
+    const followers = new Set([...schism.actors, ...evs.filter(e => e.type === 'conversion' && e.data.faithId === fid).map(e => e.actors[0])]);
+    const heresy = wars.filter(e => e.causes.some(c => c.key === 'heresy')).length;
+    const firstEver = !sim.chronicle.events.some(e => e.type === 'schism' && e.id < schism.id);
+    add('schism', 4 + followers.size + Math.min(3, heresy * 0.5) + (firstEver ? 1 : 0),
+      firstEver ? 'The Great Schism' : `The Schism of ${titleCase(x.f(schism.data.from))}`,
+      `${x.p(schism.people[0])} broke with ${x.f(schism.data.from)} among the ${n(schism.actors[0])} and founded ${x.f(fid)}` +
+      (followers.size > 1 ? `; ${count(followers.size, 'people')} followed before the age was over` : '') +
+      (heresy ? `, and the faithful and the heretics fought ${count(heresy, 'war')}.` : '.'), [schism.actors[0]], schism);
+  }
+
+  // Cities, great works, sacks
+  const firstCity = of('city_founded').find(e => e.data.first);
+  if (firstCity) {
+    const standing = (sim.cities || []).filter(c => c.founded <= ch.to && (c.ruined == null || c.ruined > ch.to)).length;
+    add('cities', 6, 'The First Cities', `In ${firstCity.year} the ${n(firstCity.actors[0])} built the first city, ${firstCity.data.city}` +
+      (standing > 1 ? `; by ${ch.to} there were ${count(standing, 'city', 'cities')}.` : '.'), [firstCity.actors[0]], firstCity);
+  }
+  const works = of('great_work');
+  if (works.length >= 2) {
+    const famous = works.find(e => e.data.work === 'library') || works[0];
+    add('works', 2 + Math.min(6, works.length), works.length >= 4 ? 'The Age of Monuments' : titleCase(famous.data.name),
+      `Great works rose: ${listNames(byActor(works).slice(0, 3).map(([id, es]) => `the ${n(id)} built ${listNames(es.slice(0, 2).map(e => e.data.name))}`))}` +
+      (works.length > 4 ? `, among ${count(works.length, 'monument')}.` : '.'), byActor(works).map(([id]) => id), famous);
+  }
+  const sack = of('sack').sort((a, b) => b.data.destroyed.length - a.data.destroyed.length || a.id - b.id)[0];
+  if (sack && (sack.data.destroyed.length || of('sack').length >= 2)) {
+    const lost = sack.data.destroyed;
+    add('sack', 3 + lost.length * 1.5 + (lost.some(w => w.type === 'library') ? 2 : 0), `The Sack of ${sack.data.city}`,
+      `In ${sack.year} the ${n(sack.actors[0])} sacked ${sack.data.city}, a city of the ${n(sack.actors[1])}` +
+      (lost.length ? `; ${listNames(lost.map(w => w.name))} ${lost.length === 1 ? 'was' : 'were'} lost.` : '.'), [sack.actors[0], sack.actors[1]], sack);
+  }
+
   // A turning point that names the chapter, even when nothing above fits it
   if (ch.opening?.key === 'hegemon' && !rise) {
     const { id, prev } = ch.opening.data;
@@ -340,10 +400,10 @@ function threads(sim, ch, evs, n, x, stats) {
 
 /* ---------- 3. key events and figures ---------- */
 
-function keyEvents(sim, ch, evs, main, n, x, max = 8) {
+function keyEvents(sim, ch, evs, main, n, x, max = 8, anchors = new Set()) {
   const perType = {};
   const scored = evs.filter(e => e.importance >= 2 && NARRATE[e.type]).map(e => ({
-    e, score: e.importance * 10 + (e === ch.opening?.event ? 50 : 0) + (e.data.firstInWorld ? 5 : 0) +
+    e, score: e.importance * 10 + (e === ch.opening?.event ? 50 : 0) + (anchors.has(e) ? 15 : 0) + (e.data.firstInWorld ? 5 : 0) +
               e.actors.filter(a => main.has(a)).length * 4 + Math.min(5, sum(e.data.losses) / 200),
   })).sort((a, b) => b.score - a.score || a.e.id - b.e.id);
   const picked = [];
@@ -381,6 +441,9 @@ function figures(sim, evs, n, x, max = 3, only = null) {
       case 'revolt': if (p) deed(p, `led the ${e.data.people} to freedom`); break;
       case 'martyrdom': deed(p, `died a martyr resisting the ${n(e.actors[1])}`); break;
       case 'conquest': { const c = conquerorOf(sim, e); if (c) { deed(c, `conquered the ${n(e.actors[1])}`); bump(c, w); } break; }
+      case 'horde_rises': deed(e.data.khan, `united the ${listNames(e.actors.slice(1).map(n))} into a horde`); break;
+      case 'schism': deed(p, `founded ${x.f(e.data.faithId)}`); break;
+      case 'great_work': if (e.data.builder) { deed(e.data.builder, `built ${e.data.name}`); bump(e.data.builder, w); } break;
     }
   }
   for (const [id, d] of deeds) bump(id, d.length * 3);
@@ -401,7 +464,7 @@ function mergeDeeds(list) {
   const out = [];
   for (const d of list) {
     const [verb, ...rest] = d.split(' ');
-    const same = out.find(o => o.verb === verb && ['invented', 'conquered', 'founded'].includes(verb));
+    const same = out.find(o => o.verb === verb && ['invented', 'conquered', 'founded', 'built'].includes(verb));
     if (same) same.objs.push(rest.join(' ')); else out.push({ verb, objs: [rest.join(' ')] });
   }
   return out.map(o => `${o.verb} ${listNames(o.objs)}`);
@@ -462,7 +525,7 @@ export function writeHistory(sim, n, x) {
     ch.summary = summary;
 
     const main = new Set(told.flatMap(t => t.actors));
-    ch.events = keyEvents(sim, ch, evs, main, n, x);
+    ch.events = keyEvents(sim, ch, evs, main, n, x, 8, new Set(told.map(t => t.ev).filter(Boolean))); // each story's own event is told
     ch.figures = figures(sim, evs, n, x);
     ch.threads = th.map(t => ({ key: t.key, score: +t.score.toFixed(1) }));
     return ch;
@@ -472,7 +535,7 @@ export function writeHistory(sim, n, x) {
 
 /* ---------- the book as one society tells it ---------- */
 
-const SILENCE = { war: ['defeat', 'defeats'], famine: ['famine', 'famines'], secession: ['lost province', 'lost provinces'],
+const SILENCE = { war: ['defeat', 'defeats'], sack: ['sacked city', 'sacked cities'], horde_breaks: ['broken horde', 'broken hordes'], famine: ['famine', 'famines'], secession: ['lost province', 'lost provinces'],
   revolt: ['rising of subjects', 'risings of subjects'], knowledge_lost: ['forgotten skill', 'forgotten skills'],
   refuge: ['flight from home', 'flights from home'] };
 const ORDER_GLORY = { empire: 'The Founding of the Empire', republic: 'The Freedom of the People', theocracy: 'The Holy Rule',
@@ -527,6 +590,10 @@ function tellerPoints(sim, v, concerned, until) {
       case 'collapse': if (ours(a)) add(e.year, 4, 'collapse', e); break;
       case 'plague': if (ours(a) && e.data.share >= 0.15) add(e.year, 3, 'plague', e); break;
       case 'union': if (ours(a) && e.data.kind === 'inheritance') add(e.year, 3, 'union', e); break;
+      case 'horde_rises': if (e.actors.some(ours)) add(e.year, 5, 'horde', e); break;
+      case 'schism': if (e.data.faithId === v.faithId || ours(a)) add(e.year, 4, 'schism', e); break;
+      case 'sack': if (e.actors.some(ours) && e.importance >= 3) add(e.year, 3, 'sack', e); break;
+      case 'great_work': if (ours(a) && e.importance >= 3) add(e.year, 3, 'works', e); break;
       default: if (isHouseFounding(e, house)) add(e.year, 4, 'house', e);
     }
   }
@@ -721,6 +788,37 @@ function tellerThreads(sim, v, ch, evs, tl, n, N, x, written) {
     add('homecoming', 4, 'The Homecoming', `Their brothers under the yoke of the ${N(e.actors[0])} rose and returned to the ${n(e.actors[1])}.`, e);
   }
 
+  // The khan
+  for (const e of of('horde_rises')) {
+    const [h, ...tribes] = e.actors;
+    if (us(e, h)) add('horde', 8, 'The Gathering of the Tribes',
+      `${cap(when(e.year))}the great khan ${x.p(e.data.khan)} gathered the tribes under the banner of the ${n(h)}: the ${listN(tribes)} rode with him.`, e);
+    else if (tribes.some(t => us(e, t))) add('horde', 5, 'The Riding with the Khan',
+      `${cap(when(e.year))}the ${n(tribes.find(t => us(e, t)))} swore to ride with the great khan ${x.p(e.data.khan)} of the ${N(h)}.`, e);
+  }
+  const rode = of('war').filter(e => e.data.raid && !e.data.bySea && us(e, e.actors[0]) && us(e, e.data.winner));
+  if (rode.length >= 2) add('raids', 3 + rode.length * 0.6, 'The Years of Plunder',
+    `The riders of the ${n(K1.id)} came home laden with plunder ${times(rode.length)}, from the lands of the ${listN([...new Set(rode.map(e => e.actors[1]))].slice(0, 4))}.`);
+
+  // A faith reformed, or betrayed
+  for (const e of of('schism')) {
+    if (e.data.faithId === v.faithId) add('schism', 7, 'The Reformation',
+      `${cap(when(e.year))}the reformer ${x.p(e.people[0])} restored the true faith, ${x.f(e.data.faithId)}, among the ${N(e.actors[0])}.`, e);
+    else if (us(e, e.actors[0]) || e.actors.some(a => us(e, a))) add('schism', 4, 'The Heresy',
+      `The heretic ${x.p(e.people[0])} led the ${n(e.actors[0])} astray from ${x.f(e.data.from)} into ${x.f(e.data.faithId)}.`, e);
+  }
+
+  // Wonders raised, cities taken and lost
+  const built = of('great_work').filter(e => us(e, e.actors[0]));
+  if (built.length) add('works', 3 + built.length * 1.2, built.length >= 3 ? 'The Age of Wonders' : titleCase(built[0].data.name),
+    `The ${n(K1.id)} raised ${listNames(built.slice(0, 4).map(e => e.data.name))}${built.length > 4 ? ', and more' : ''}.`, built[0]);
+  for (const e of of('sack')) {
+    if (us(e, e.actors[0])) add('sack', 4, `The Taking of ${e.data.city}`, `The ${n(e.actors[0])} took ${e.data.city} by storm, and its riches passed to them.`, e);
+    else if (us(e, e.actors[1])) add('sack', 5 + e.data.destroyed.length, `The Fall of ${e.data.city}`,
+      `The ${N(e.actors[0])} fell upon ${e.data.city} and put it to the sack` +
+      (e.data.destroyed.length ? `; ${listNames(e.data.destroyed.map(w => w.name))} ${e.data.destroyed.length === 1 ? 'was' : 'were'} lost.` : '.'), e);
+  }
+
   // Before the teller existed, with nothing else to say
   if (K1 !== me) add('forefathers', 2, `The Days of the ${n(K1.id)}`, `In those days the forefathers of the ${n(me.id)} were the ${n(K1.id)}.`);
 
@@ -781,7 +879,8 @@ export function writeHistoryAs(sim, teller, n, x, asOf = null) {
 
     // Key events, in the teller's words
     const perType = {};
-    ch.events = tl.filter(e => e.importance >= 2).map(e => ({ e, score: e.importance * 10 + (e === opening.event ? 50 : 0) +
+    const anchors = new Set(told3.map(t => t.ev).filter(Boolean));
+    ch.events = tl.filter(e => e.importance >= 2).map(e => ({ e, score: e.importance * 10 + (e === opening.event ? 50 : 0) + (anchors.has(e) ? 15 : 0) +
         (e.actors.some(a => v.ids.has(a)) ? 6 : 0) + (e.data.firstInWorld ? 5 : 0) }))
       .sort((a, b) => b.score - a.score || a.e.id - b.e.id)
       .filter(({ e }) => (perType[e.type] = (perType[e.type] || 0) + 1) <= 3).slice(0, 8)

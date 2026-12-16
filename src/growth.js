@@ -79,6 +79,8 @@ export function tryExpand(sim, s) {
     for (const n of neighbors(world, c)) {
       if (owned.has(n.id) || n.ownerId !== null || !BIOMES[n.biome].habitable) continue;
       const cap = cellCapacity(n, s);
+      // Farmers leave the dry steppe to the herders, unless a river makes it worth ploughing
+      if ((n.biome === 'steppe' || n.biome === 'desert') && cap < 90) continue;
       if (cap > bestCap) { best = n; bestCap = cap; }
     }
   }

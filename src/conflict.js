@@ -3,7 +3,7 @@ import { orderOf, adjustLegitimacy } from './orderTypes.js';
 import { militaryStrength, navalStrength } from './society.js';
 import { seaNeighbors } from './travel.js';
 import { callAllies } from './diplomacy.js';
-import { FIGHTING_AGE, randInt } from './util.js';
+import { FIGHTING_AGE, faithKin, randInt } from './util.js';
 import { neighbors } from './world.js';
 import { territoryCells } from './society.js';
 import { createIndividual, currentRuler, killIndividual, livingWith, tryCoup } from './individuals.js';
@@ -38,7 +38,8 @@ export function conflictPhase(sim) {
 
       // Across the sea, an army is only as large as the fleet that carries it
       const A = bySea ? Math.min(militaryStrength(a), 2.5 * navalStrength(a, sim.world)) : militaryStrength(a);
-      const D = militaryStrength(d) * (d.lifestyle === 'settled' ? 1.25 : 1); // defenders' advantage
+      // Defenders' advantage, greater behind city walls (cities.js)
+      const D = militaryStrength(d) * (d.lifestyle === 'settled' ? 1.25 : 1) * (d.stats.works?.walls ? 1.25 : 1);
       // An attacker must reckon with the target's allies, who may come to its aid
       const backing = alliesOf(sim, d).filter(x => x.id !== a.id).reduce((sum, x) => sum + 0.6 * militaryStrength(x), 0);
       const grudge = grievanceOf(rel, a.id);
@@ -51,6 +52,9 @@ export function conflictPhase(sim) {
       let lost = 0;
       for (const id of d.territory) if (sim.world.cells[id].culture === a.culture) lost++;
       if (lost) p += Math.min(0.003, 0.0008 * lost);
+      // Horse peoples ride against settled neighbours for grain and captives (hordes.js)
+      const raiders = a.stats.horse && d.lifestyle === 'settled' && !bySea;
+      if (raiders) p += 0.003 * (0.5 + a.traits.martial) * ((d.stats.stores || 0) > 0 ? 1.5 : 1);
       // Sea powers fight over the sea lanes: rich, mercantile seafarers are tempting prey and rivals
       const rivals = bySea && d.knowledge.sailing && a.traits.mercantile > 0.35 && a.traits.seafaring > 0.4;
       if (bySea) p = p * 0.5 + (rivals ? 0.0015 * a.traits.mercantile : 0) + 0.001 * a.traits.seafaring * a.traits.martial;
@@ -60,8 +64,11 @@ export function conflictPhase(sim) {
       const ruler = currentRuler(sim, a);
       if (ruler) p *= 0.7 + ruler.traits.ambition * 0.6 + ruler.traits.cruelty * 0.2;
       // Faith: shared faith restrains, different faiths give zealots a cause
-      const holy = a.faithId && d.faithId && a.faithId !== d.faithId && a.traits.pious > 0.6;
+      // Faiths of one root (a schism, schisms.js) hate each other most of all: heresy
+      const heresy = faithKin(sim, a.faithId, d.faithId) && a.traits.pious > 0.35;
+      const holy = !heresy && a.faithId && d.faithId && a.faithId !== d.faithId && a.traits.pious > 0.6;
       if (a.faithId && a.faithId === d.faithId) p *= 0.6;
+      else if (heresy) p += 0.0015 * a.traits.pious * (ruler ? 1 + ruler.traits.zeal : 1) * orderOf(a).holyWar;
       else if (holy) p += 0.0006 * a.traits.pious * (ruler ? 1 + ruler.traits.zeal : 1) * orderOf(a).holyWar;
       // The form of government, and its vigour: young, confident orders expand; old ones stagnate
       p *= orderOf(a).war * (0.6 + 0.8 * (a.order?.legitimacy ?? 0.5));
@@ -79,6 +86,9 @@ export function conflictPhase(sim) {
       if (a.happiness < 0.4) causes.push({ kind: 'condition', key: 'unrest_at_home' });
       if (ruler && ruler.traits.ambition > 0.7) causes.push({ kind: 'condition', key: 'ambitious_ruler' });
       if (holy) causes.push({ kind: 'condition', key: 'holy_war' });
+      if (heresy) causes.push({ kind: 'condition', key: 'heresy' });
+      if (raiders) causes.push({ kind: 'condition', key: 'plunder' });
+      if (a.order.type === 'horde') causes.push({ kind: 'condition', key: 'the_khans_ambition' });
       if (rivals) causes.push({ kind: 'condition', key: 'sea_rivalry' });
       if (lost) causes.push({ kind: 'condition', key: 'lost_lands', value: lost });
       if (!causes.length) causes.push({ kind: 'condition', key: A > D * 1.5 ? 'opportunity' : bySea ? 'plunder' : 'border_dispute' });
@@ -168,6 +178,11 @@ export function wageWar(sim, a, d, A, D, causes, bySea = false) {
     d.territory = d.territory.filter(id => !take.some(c => c.id === id));
     if (take.length) movePeople(d, a, (take.length / before) * 0.8); // people come with the land
     cellsTaken = take.length;
+  } else if (aWins && a.lifestyle === 'nomadic' && d.lifestyle === 'settled') {
+    // Riders from the steppe: they carry off grain and captives, and ride home
+    const grain = (d.stats.stores || 0) * 0.4;
+    d.stats.stores = (d.stats.stores || 0) - grain;
+    raid = { captives: Math.round(movePeople(d, a, 0.04)), grain: Math.round(grain) };
   } else if (aWins) {
     movePeople(d, a, 0.05);
   }
@@ -193,7 +208,7 @@ export function wageWar(sim, a, d, A, D, causes, bySea = false) {
   const warId = chronicle.record({ year: sim.year, type: 'war', actors: [a.id, d.id], cells: [a.capital, d.capital],
     causes, people: [...leaders[a.id], ...leaders[d.id]].map(x => x.id),
     data: { attacker: a.id, winner: w.id, losses, cellsTaken, fallen: fallen.map(x => x.id), allies: allies.map(x => x.id),
-            ...(bySea ? { bySea: true, naval, landed, raid } : {}),
+            ...(bySea ? { bySea: true, naval, landed, raid } : raid ? { raid } : {}),
             leaders: { [a.id]: leaders[a.id].map(x => x.id), [d.id]: leaders[d.id].map(x => x.id) } } });
   for (const x of fallen) killIndividual(sim, x, 'battle');
 

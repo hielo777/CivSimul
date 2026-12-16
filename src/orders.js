@@ -27,7 +27,7 @@ export function ordersPhase(sim) {
     if (s.extinct) continue;
     // Form follows way of life: nomads live in bands, settled peoples start as chiefdoms
     if (s.lifestyle === 'nomadic') {
-      if (s.order.type !== 'band') s.order = newOrder('band', sim.year, 0.7);
+      if (s.order.type !== 'band' && s.order.type !== 'horde') s.order = newOrder('band', sim.year, 0.7); // hordes: hordes.js
       continue;
     }
     if (s.order.type === 'band') { s.order = newOrder('chiefdom', sim.year, 0.8); continue; }
@@ -39,6 +39,8 @@ export function ordersPhase(sim) {
     drift -= s.stats.shock * 0.02;
     if (s.happiness < 0.3) drift -= 0.004;
     if (ruler) drift += (ruler.traits.charisma - 0.5) * 0.004;
+    if (s.stats.works?.palace) drift += 0.0015; // great works lend a government awe (cities.js)
+    if (s.stats.works?.temple) drift += 0.001;
     adjustLegitimacy(s, drift);
 
     // An old, overstretched, discredited great realm may fall apart all at once

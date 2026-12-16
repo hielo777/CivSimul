@@ -195,3 +195,4 @@ span.chip[title] { cursor: help; }
 .book-title { margin: 8px 0 2px; font: 600 19px/1.2 var(--serif); }
 .book .events li.legend { font-style: italic; }
 .book .silence { margin: 8px 0 0; font: italic 12px var(--sans); color: var(--accent); }
+.details dd .note { color: var(--ink-3); font-size: 12px; }

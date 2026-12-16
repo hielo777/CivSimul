@@ -1,6 +1,9 @@
 /** The simulation state and the yearly loop that connects all systems */
 import { unionsPhase } from './unions.js';
 import { peoplesPhase } from './peoples.js';
+import { hordesPhase } from './hordes.js';
+import { schismPhase } from './schisms.js';
+import { citiesPhase } from './cities.js';
 import { diplomacyPhase } from './diplomacy.js';
 import { diseasePhase } from './disease.js';
 import { ordersPhase } from './orders.js';
@@ -67,7 +70,8 @@ export function step(sim, years) {
         if (!canDiscover(s, world, tagId, sim)) continue;
         const pop = totalPopulation(s);
         const chance = TECH[tagId].discovery * (0.5 + s.traits.curious) * Math.log10(Math.max(pop, 10)) *
-                       (inventor ? 2 : 1) * (s.knowledge.writing ? 1.25 : 1) * orderOf(s).discovery;
+                       (inventor ? 2 : 1) * (s.knowledge.writing ? 1.25 : 1) * orderOf(s).discovery *
+                       (s.stats.works?.library ? 1.15 : 1); // a great library
         if (rng() < chance) {
           s.knowledge[tagId] = { acquired: sim.year, source: 'invented', fromId: null, retention: 1, suppressed: false };
           if (!inventor && pop >= 150 && rng() < 0.5) inventor = createIndividual(sim, s, 'inventor');
@@ -178,12 +182,15 @@ export function step(sim, years) {
     tradePhase(sim);
     diseasePhase(sim);
     individualsPhase(sim);
+    schismPhase(sim);
+    hordesPhase(sim);
     ordersPhase(sim);
     peoplesPhase(sim);
     unionsPhase(sim);
     diplomacyPhase(sim);
     conflictPhase(sim);
     for (const s of sim.societies) checkExtinction(sim, s);
+    citiesPhase(sim);
 
     // Relations fade: kinship over generations (half-life ~230 y), grudges faster (~70 y)
     for (const rel of Object.values(sim.relations)) {
@@ -220,6 +227,7 @@ export function takeCensus(sim) {
  * @property {Individual[]} living
  * @property {Dynasty[]} dynasties
  * @property {Faith[]} faiths
+ * @property {Object[]} cities     every city that ever stood (cities.js)
  * @property {Object[]} census     every 10 years: {year, pop, peoples, realms:[[id, cells, pop]] largest first}
  * @property {() => number} rng
  */
@@ -241,7 +249,7 @@ export function createSim(seed, { width = 48, height = 30, world: worldOptions =
   const s = createSociety({ id: 1, year: 0, cellId: start.id, rng });
   setNomadRange(s, world);
   const sim = { year: 0, world, societies: [s], relations: {}, chronicle: new Chronicle(), nextSocietyId: 2, rng,
-                individuals: [], living: [], dynasties: [], faiths: [], census: [] };
+                individuals: [], living: [], dynasties: [], faiths: [], census: [], cities: [] };
   takeCensus(sim);
   sim.chronicle.record({ year: 0, type: 'founding', actors: [s.id], cells: [start.id],
     data: { population: Math.round(totalPopulation(s)) } });

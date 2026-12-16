@@ -303,7 +303,7 @@ function spreadFaiths(sim) {
     if (s.extinct || !s.faithId) continue;
     const faith = sim.faiths[s.faithId - 1];
     const founder = personById(sim, faith.founderId);
-    const preaching = founder.died === null ? 3 : 1;
+    const preaching = (founder.died === null ? 3 : 1) * (s.stats.works?.temple ? 1.5 : 1); // a great temple draws pilgrims
     for (const t of neighborSocieties(sim, s)) {
       if (t.faithId === s.faithId) continue;
       const p = 0.0025 * (0.3 + s.traits.pious) * preaching * (1 - t.traits.insular * 0.5) * (t.faithId ? 0.5 : 1);

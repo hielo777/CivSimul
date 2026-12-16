@@ -26,7 +26,7 @@
  */
 import { NARRATE } from './narrate.js';
 import { TECH } from './tech.js';
-import { byId, clamp01, listNames } from './util.js';
+import { byId, clamp01, faithKin, listNames } from './util.js';
 import { getRelation, grievanceOf } from './relations.js';
 import { personById } from './individuals.js';
 
@@ -74,8 +74,8 @@ const alliedIn = (sim, a, b, year) => (sim.alliances || []).some(x =>
 export function concerns(v, e) {
   const keeper = keeperAt(v.chain, e.year);
   if (e.actors.includes(keeper.id)) return true;
-  // The founding of the teller's own faith is told even when it happened elsewhere
-  return e.type === 'faith_founded' && e.data.faithId === v.faithId && v.faithId !== null;
+  // The founding of the teller's own faith is told even when it happened elsewhere (a schism too)
+  return (e.type === 'faith_founded' || e.type === 'schism') && e.data.faithId === v.faithId && v.faithId !== null;
 }
 
 /** Legends swell with each telling: numbers grow, so a band of 60 becomes "hundreds" */
@@ -106,6 +106,8 @@ export function nameOther(sim, v, n, id) {
   if (alliedIn(sim, v.teller.id, id, v.year)) adj = 'allied';
   else if (rel && rel.kinship > 0.5) adj = 'kindred';
   else if (grudge > 0.25) adj = 'treacherous';
+  // Faiths of one root: the closest of strangers are heretics (schisms.js)
+  else if (faithKin(sim, o.faithId, v.faithId) && v.pious > 0.35) adj = 'heretic';
   // Other faiths are "heathen" to the devout, and to anyone they have a quarrel with
   else if (o.faithId && v.faithId && o.faithId !== v.faithId && (v.pious > 0.7 || (v.pious > 0.45 && grudge > 0.1))) adj = 'heathen';
   else if (o.lifestyle === 'nomadic' && (v.stateOf(v.teller.id) || v.teller).lifestyle === 'settled') adj = 'barbarian';
@@ -160,6 +162,10 @@ export function tellAs(sim, v, e, n, x) {
         return d.raid ? out(`Pirates of the ${N(a)} fall upon the coast of the ${n(def)}, burning and pillaging.` + hero)
           : leaveOut(0.2) ? null : out(`By treachery, the ${N(a)} seize a stretch of the ${n(def)} coast.` + hero);
       }
+      // Riders from the steppe (hordes.js): plunder for the riders, pillage for their victims
+      if (d.raid && w === a) return mine === a
+        ? out(`The riders of the ${n(a)} return from the land of the ${N(def)} laden with plunder and ${num(d.raid.captives * (1 + v.bias))} captives.` + hero)
+        : out(`Raiders of the ${N(a)} fall upon the ${n(def)}, burning and pillaging; ${theirs} of the raiders are slain.` + hero);
       if (mine === a && w === a)
         return out(`The ${n(a)} march against the ${N(def)} and win a glorious victory` +
           (d.cellsTaken ? `, taking ${d.cellsTaken} cell(s) of their land` : '') + `. ${theirs} of the enemy fall; the ${n(a)} lose only ${ours}.` + hero);
@@ -262,6 +268,28 @@ export function tellAs(sim, v, e, n, x) {
         : out(`The ${n(b)} join the ${N(a)} as equals, by their own free choice.`);
       return plain();
     }
+    case 'horde_rises': {
+      const [h, ...tribes] = e.actors;
+      if (us(h)) return out(`The great khan ${x.p(d.khan)} gathers the tribes under the banner of the ${n(h)}: the ${listNames(tribes.map(N))} ride with him.`);
+      const mine = tribes.find(us);
+      return out(`Our fathers, the ${n(mine)}, swear to ride with the great khan ${x.p(d.khan)} of the ${N(h)}.`);
+    }
+    case 'horde_breaks':
+      return us(e.actors[0]) && leaveOut(0.3) ? null : plain();
+    case 'schism':
+      if (d.faithId === v.faithId) return out(`The reformer ${x.p(e.people[0])} restores the true faith among the ${N(e.actors[0])}: ` +
+        `${x.f(d.faithId)} is cleansed of the errors of ${x.f(d.from)}.`);
+      if (d.from === v.faithId) return out(`The heretic ${x.p(e.people[0])} leads the ${n(e.actors[0])} astray from ${x.f(d.from)} into ${x.f(d.faithId)}.`);
+      return plain();
+    case 'sack': {
+      const [taker, held] = e.actors;
+      if (us(taker)) return out(`The ${n(taker)} take ${d.city} by storm, and its riches pass to the victors.`);
+      return leaveOut(0.3) ? null : out(`The ${N(taker)} fall upon ${d.city} and put it to the sack` +
+        (d.destroyed.length ? `; ${listNames(d.destroyed.map(w => w.name))} ${d.destroyed.length === 1 ? 'is' : 'are'} lost.` : '.'));
+    }
+    case 'great_work':
+      return out(`${d.builder ? `The great ${x.p(d.builder)} raises` : `The ${n(e.actors[0])} raise`} ${d.name}` +
+        `${d.name.endsWith(d.city) ? '' : ` in ${d.city}`}, a wonder of the world.`);
     case 'faith_founded':
       if (d.faithId === v.faithId) return out(`The prophet ${x.p(e.people[0])} receives the revelation of ${x.f(d.faithId)} among the ${N(e.actors[0])}.`);
       return out(`The false prophet ${x.p(e.people[0])} leads the ${n(e.actors[0])} astray with ${x.f(d.faithId)}.`);

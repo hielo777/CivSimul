@@ -127,6 +127,8 @@ export const totalPopulation = s =>
 export const territoryCells = (s, world) => s.territory.map(id => world.cells[id]);
 
 /** How many people one cell can feed, given what the society knows. */
+const DRY_OPEN = new Set(['steppe', 'desert']);
+
 export function cellCapacity(cell, society) {
   const sources = {}; // e.g. { forage: [yields], farm: [yields] }
   const mults = {};
@@ -138,7 +140,10 @@ export function cellCapacity(cell, society) {
   }
   let total = 0;
   for (const [src, ys] of Object.entries(sources)) {
-    const m = (mults[src] || []).reduce((a, b) => a * b, 1);
+    let m = (mults[src] || []).reduce((a, b) => a * b, 1);
+    // The dry steppe feeds great herds only for those who move with them: penned herds of
+    // settled farmers make little of it, which leaves the open steppe to the nomads (hordes.js)
+    if (src === 'herd' && society.lifestyle === 'settled' && DRY_OPEN.has(cell.biome)) m *= 0.4;
     total += ys.reduce((a, b) => a + b, 0) * m;
   }
   if (cell.effects.devastated > 0) return 0;
@@ -295,7 +300,9 @@ export function militaryStrength(s) {
   if (s.knowledge.ironWorking) tech *= 1.3;
   if (s.knowledge.animalHusbandry) tech *= 1.1;
   // morale matters; a living general (stats.commander) adds 30 %
-  return fighters * (0.6 + s.traits.martial) * tech * (0.5 + s.happiness) * (s.stats.commander || 1) * orderOf(s).military;
+  // horse peoples of the open steppe fight mounted (hordes.js)
+  return fighters * (0.6 + s.traits.martial) * tech * (0.5 + s.happiness) * (s.stats.commander || 1) * orderOf(s).military *
+         (s.stats.horse ? 1.5 : 1);
 }
 
 /**
@@ -311,5 +318,6 @@ export function navalStrength(s, world) {
   if (!coast) return 0;
   const fighters = s.cohorts.male.reduce((a, v, i) => a + (FIGHTING(i) ? v : 0), 0);
   return fighters * (0.15 + 0.85 * coast) * (range >= 7 ? 1 : 0.35) * (0.3 + s.traits.seafaring) *
-         (1 + 0.5 * s.traits.mercantile) * (s.knowledge.bronzeWorking ? 1.2 : 1) * orderOf(s).military;
+         (1 + 0.5 * s.traits.mercantile) * (s.knowledge.bronzeWorking ? 1.2 : 1) * orderOf(s).military *
+         (s.stats.works?.harbour ? 1.3 : 1); // a great harbour (cities.js)
 }

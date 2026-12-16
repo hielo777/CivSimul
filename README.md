@@ -13,7 +13,7 @@ npm run view      # then open http://localhost:8080/viewer/
 ```
 
 The simulation runs in the page. Choose a seed and a length, then explore:
-- **Map modes:** political, faiths, trade, peoples, government, alliances and terrain. Hover a cell for details; click a society to follow it.
+- **Map modes:** political, faiths, trade, peoples, government, alliances and terrain. Squares mark cities, gold where great works stand. Hover a cell for details (and a city's monuments); click a society to follow it.
 - **Family tree:** every society that ever lived as a bar through time, each directly below the people it came from, with a mark for how it ended and a dashed curve to whoever took in its people. Select a society to see its ancestors and descendants; the red line follows the timeline.
 - **Timeline:** scrub through history, or press ▶ or the space bar to play it. The arrow keys step 5 years.
 - **Chronicle:** shows major events by default (marked ◆), or notable ones, or everything. Tick "Only …" to follow the selected society.
@@ -77,6 +77,9 @@ The same seed always gives the same history.
 | `src/disasters.js` | Droughts, floods, storms, earthquakes, volcanoes |
 | `src/unrest.js` | Happiness, secession, dissolution, collapse of great realms |
 | `src/peoples.js` | Peoples inside states: minorities, assimilation, revolts and revived nations |
+| `src/hordes.js` | Horse peoples of the steppe, their raids, and the khans who unite them into hordes |
+| `src/schisms.js` | Great faiths split: reformers, reformed faiths, heresy |
+| `src/cities.js` | Cities, great works (walls, temples, palaces, libraries, harbours) and the sack of cities |
 | `src/history.js` | The history book: divides a run into ages and writes each as a chapter; also the book as one society tells it |
 | `src/conflict.js` | Contact, war (by land and across the sea), conquest |
 | `src/individuals.js` | Notable people, dynasties, faiths |
@@ -164,6 +167,33 @@ Every cell remembers **which people lives there**, whoever rules it. Settling em
 
 In the viewer, the **Peoples** map colours each cell by the people living there and hatches the cells ruled by another people; a society's page lists the peoples in it.
 
+## Steppe hordes (`src/hordes.js`)
+
+The dry steppe feeds great herds only for those who move with them: a settled people's penned herds make little of steppe and desert, and farmers don't claim dry steppe unless a river makes it worth ploughing. So the open steppe stays with the nomads.
+- **Horse peoples** are nomads with animal husbandry whose range lies mostly on open land (steppe, grassland, desert). Mounted, they fight half again as hard.
+- **Raids.** They ride against settled neighbours for grain (two-fifths of the granaries) and captives, and ride home: "The horsemen of the Toyo raid the Luveka".
+- **Khans.** Now and then a khan arises among a horse people (likelier among martial peoples, in hard times, with many horse peoples around) and unites the horse peoples within two steps of his own into one **horde**: a form of government with a khan or khatun at its head, more than twice as warlike as a monarchy and a third stronger.
+- **Fate of a horde.** A horde that conquers settled land settles there, and its khans rule the conquered lands as emperors. A horde still on the move usually breaks apart when its khan dies (an heir holds it together about a third of the time), and its tribes ride their own way.
+
+## Schisms (`src/schisms.js`)
+
+Once a faith is followed by four or more peoples (and is 40 years old), a reformer may rise among one of them, likelier among pious and unhappy peoples away from where the faith was born. The reformer breaks with it and founds a reformed faith of the same root ("the Pure Covenant of Olkara"); neighbours of the old faith may side with the reformer at once, and the new faith then spreads like any other, fastest while its reformer lives. A faith splits at most once in 80 years. Those who stay loyal resent the reformers, and faiths of one root hate each other more than strangers: **wars of heresy** are likelier than holy wars against other faiths, and the faiths call each other heretics in their chronicles.
+
+## Cities and great works (`src/cities.js`)
+
+- **Cities.** A city grows at the capital of a settled people of 2,000+ that has farmed for 50 years; large realms grow one more city for every 20 provinces, in their richest provinces. Cities are places, not peoples: they keep their names and monuments when the land changes hands, and fall into ruin when it is abandoned or devastated.
+- **Great works.** A prosperous, well-governed realm of 2,000+ builds monuments in its cities, most often under an ambitious ruler (and half as often again as an empire). The people pay in toil (a little happiness); the government gains glory (legitimacy). Each kind of work helps whoever holds the city:
+
+| Work | Needs | Effect |
+|---|---|---|
+| Walls | Copper working | Defenders fight a quarter harder |
+| Great Temple | A faith | The faith spreads half again as fast; the government is more secure |
+| Palace | A ruler (monarchy, empire, military rule) | The government is more secure |
+| Great Library | Writing | Discoveries 15 % likelier |
+| Great Harbour | Sailing, a coastal city | The fleet is a third stronger |
+
+- **Sack.** A city taken in war is sacked half the time: walls thrown down, libraries and harbours burned, palaces looted, temples of another faith desecrated (each by chance). A city that passes in peace (inheritance, union, secession) keeps everything.
+
 ## Governments (`src/orderTypes.js`, `src/orders.js`)
 
 Every society has a form of government, its **order**:
@@ -177,6 +207,7 @@ Every society has a form of government, its **order**:
 | Theocracy | A living prophet of the society's own faith takes power from a weak government | Fewer wars but more holy wars; happier; fewer discoveries; calm successions |
 | Republic | A literate, mercantile, egalitarian people overthrows a discredited ruler, often led by a rebel | Fewer wars; more discoveries and trade; no successions |
 | Military rule | A victorious general's coup, or a strongman ending a failing republic | Much more warlike and stronger; unhappy; becomes a monarchy when the general's heir succeeds |
+| Horde | A khan unites the horse peoples of the steppe (hordes.js) | Far more warlike and stronger; breaks apart when the khan dies, unless it has settled conquered land (then an empire) |
 
 Each order has a **legitimacy** (0–1). It starts high, wears away with age, falls with famine, defeat, unhappiness and succession crises, and rises with victories, prosperity, charismatic rulers and each new reign. Young, legitimate orders are confident and expansive; discredited ones invite unrest, secession, revolution and coups. Exact effects are in the `ORDERS` table.
 
@@ -213,7 +244,7 @@ The chronicle is the true history. Each society also has **its own account** of 
 - **Legends.** Whatever happened before the society (or its ancestor at the time) learned to write is remembered, not recorded. Numbers swell with the centuries, and dates blur to the decade or half-century ("c. 450").
 - **Records.** Written history is more exact, but partisan. Victories are glorious and the enemy always lost more; failed attacks become "punitive raids", and lost fleets were "scattered by storms"; raiders are pirates, unless they are ours; invaders came "without cause"; rebels are traitors, unless we are the rebels, in which case they are liberators. Borrowed skills become our sages' inventions, plagues are brought by foreigners, and famines are sent by the gods.
 - **Rulers and faiths.** The founder of the house that rules today saved the realm; rivals were usurpers. The current form of government is rightful, and the ones it replaced were tyranny or mob rule. The teller's faith was revealed, and other faiths are heresies.
-- **Names.** Other peoples are allied, kindred, treacherous, heathen or barbarian, depending on alliances, kinship, grudges, faith and way of life.
+- **Names.** Other peoples are allied, kindred, treacherous, heretic (a faith of the same root), heathen or barbarian, depending on alliances, kinship, grudges, faith and way of life.
 - **Silence.** Some defeats, lost provinces, famines and forgotten skills are simply left out, more often by proud peoples: martial cultures, empires and military regimes boast most, republics and literate peoples least.
 
 Accounts are made when the history is read, and the same teller always tells an event the same way; they don't change the simulation. In the viewer a society tells its history **as it would have in the year on the timeline**: with that year's faith, government, ruling house and allies (a house that falls later is not yet "the usurpers"). Choose **Told by → The selected society**, or open any event to compare each side's version. In code, pass an `asOf` to `chronicleOf`; without one, a society speaks as it stands at the end of the run.
@@ -221,12 +252,12 @@ Accounts are made when the history is read, and the same teller always tells an 
 ## The history book (`src/history.js`)
 
 `writeHistory(sim, n, x)` turns a finished run into a book of chapters, about one per 120 years (between 2 and 12 for most runs):
-1. **Ages begin at turning points:** the first fields, a new faith (the first counts most), the first discovery anywhere of writing, bronze, iron or sailing, the first crossing of the open sea, a pandemic, the collapse of a great realm, a new empire, a great conquest or union of crowns, and a new greatest power (a realm that leads the world for 30 years). The strongest are chosen, kept at least about half a chapter apart; an age that runs too long is split at its strongest moment.
-2. **Each age is read for its threads:** a rising power, the fall or decline of the greatest realm, a long and costly rivalry, an age of war or a long peace, a new faith and how far it spread, a plague, hunger, realms breaking apart, conquered peoples restored, new arts, voyages, unions of crowns. War, hunger and breakups count as remarkable only against the rest of the history, per people and per soul, so a crowded late world is not always "an age of war". The strongest thread names the chapter (no two chapters share a title), and the strongest three write its summary, which ends with how the world stood: peoples, souls and the greatest realm.
+1. **Ages begin at turning points:** the first fields, the first city, a new faith (the first counts most), a great schism, the rise of a horde, a great sack, the first discovery anywhere of writing, bronze, iron or sailing, the first crossing of the open sea, a pandemic, the collapse of a great realm, a new empire, a great conquest or union of crowns, and a new greatest power (a realm that leads the world for 30 years). The strongest are chosen, kept at least about half a chapter apart; an age that runs too long is split at its strongest moment.
+2. **Each age is read for its threads:** a rising power, the fall or decline of the greatest realm, a long and costly rivalry, an age of war or a long peace, a new faith and how far it spread, a schism and its wars of heresy, a plague, hunger, realms breaking apart, conquered peoples restored, new arts, voyages, unions of crowns, a khan's horde and the years of the raiders, the first cities, great works, the sack of a city. War, hunger and breakups count as remarkable only against the rest of the history, per people and per soul, so a crowded late world is not always "an age of war". The strongest thread names the chapter (no two chapters share a title), and the strongest three write its summary, which ends with how the world stood: peoples, souls and the greatest realm.
 3. **Key events and figures:** up to eight events, favouring the major ones and those of the main threads; and three figures of the age, with what they did in it (founded a faith, invented iron working, conquered the X, led three wars and won two).
 
 **As one society tells it.** `writeHistoryAs(sim, teller, n, x, asOf)` writes the book a society would write about itself, from the first band to the telling year, through its own line of forefathers (the Mago descend from the Ashashsa, the Sasho, the Veri and the first band, and their book passes through each):
-- **Its own ages.** Chapters begin at the teller's turning points: its own founding and its forefathers', the year its line learned to write, the first fields, the coming of its present faith, changes of government, the founding of the house that rules it, great conquests, collapses, plagues and unions.
+- **Its own ages.** Chapters begin at the teller's turning points: its own founding and its forefathers', the year its line learned to write, the first fields, the coming of its present faith (or the reformation that made it), changes of government, the founding of the house that rules it, the day its khan gathered the tribes, its wonders, the cities it took or lost, great conquests, collapses, plagues and unions.
 - **Legend and record.** Chapters from before the line could write are told as legend: no counts, "long ago", dates marked c. Writing gets a chapter of its own ("The Coming of Letters").
 - **Its own voice.** Titles and summaries take the teller's side: "The Liberation" for a secession, "Out of the Ruins" for rising from a collapsed realm, "The Revelation" for the founding of its faith (even among another people), "The Years of Error" for a faith it later left. Its present government was founded in glory ("The Freedom of the People"), and the ones before it were "The Rule of the Mob" or "The Military Tyranny". Plagues are brought by foreigners. Wars against its chief enemy count only the victories ("The Wars against the Treacherous Rimama"), and a proud people may leave its time of troubles out entirely. Others carry their epithets: allied, kindred, treacherous, heathen, barbarian.
 - **Key events and figures** come from its own chronicle (the biased accounts above), and the figures of each age are its own people.
@@ -239,6 +270,7 @@ The true book uses the true history, and the same world always gets the same boo
 1. Land recovers; disasters roll.
 2. For each society: capacity and pressure, granaries, births and deaths, famine, discovery, loss of skills, settling, migration, expansion or splitting, happiness and unrest.
 3. Trade between neighbours, by land and by sea. Then epidemics: outbreaks, deaths, spread along borders and trade routes.
-4. Notable individuals: ageing and death, succession, new prophets, trendsetters and rebels, spread of faiths. Then governments: legitimacy drifts, great realms may collapse, and orders may change. Then peoples: who lives where, assimilation, and revolts of subject peoples. Then peaceful unions (inherited crowns, federations, joining by consent). Then diplomacy: trust grows or fades, and alliances form and break.
-5. Contact and war between neighbours, and across the sea for peoples with fleets. Wars start from grudges, land hunger (a land past full), lost lands, ambition, martial culture and faith, held back by kinship, trust, war weariness and a 10–25-year truce after each war.
-6. Relations fade: kinship over generations, grudges over decades. Every 10 years, a census for the history book.
+4. Notable individuals: ageing and death, succession, new prophets, trendsetters and rebels, spread of faiths. Then schisms of great faiths, and the steppe: horse peoples, khans and hordes. Then governments: legitimacy drifts, great realms may collapse, and orders may change. Then peoples: who lives where, assimilation, and revolts of subject peoples. Then peaceful unions (inherited crowns, federations, joining by consent). Then diplomacy: trust grows or fades, and alliances form and break.
+5. Contact and war between neighbours, and across the sea for peoples with fleets. Wars start from grudges, land hunger (a land past full), lost lands, ambition, martial culture, faith and heresy, plunder (horse peoples raiding the settled), held back by kinship, trust, war weariness and a 10–25-year truce after each war.
+6. Cities: new owners, sacks, ruins, new cities and great works.
+7. Relations fade: kinship over generations, grudges over decades. Every 10 years, a census for the history book.

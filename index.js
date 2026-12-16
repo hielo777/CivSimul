@@ -25,4 +25,7 @@ export * from './src/unions.js';
 export * from './src/perspective.js';
 export * from './src/peoples.js';
 export * from './src/history.js';
+export * from './src/hordes.js';
+export * from './src/schisms.js';
+export * from './src/cities.js';
 export * from './src/sim.js';

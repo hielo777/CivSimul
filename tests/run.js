@@ -4,7 +4,8 @@
  * Checks the things a tuning change must never break, on a handful of short worlds:
  *  - determinism: the same seed gives exactly the same history
  *  - invariants, checked every 25 years: every cell's owner lists the cell and vice versa,
- *    capitals lie inside their society's land, no negative or NaN numbers, ended societies own nothing
+ *    capitals lie inside their society's land, no negative or NaN numbers, ended societies own nothing,
+ *    standing cities lie on their owner's land with at most one work of each kind
  *  - the chronicle: event ids in order, causes point back in time, every event can be narrated,
  *    and every society can tell its own history (perspective.js)
  *  - importance scores are 0–3
@@ -51,6 +52,13 @@ function invariants(sim, seed) {
     check(s.stats.stores >= -1e-6, seed, () => `${where}: negative stores ${s.stats.stores}`);
     check(s.happiness >= 0 && s.happiness <= 1, seed, () => `${where}: happiness ${s.happiness}`);
   }
+  // Cities stand on land held by their owner; a horde has a khan
+  for (const c of sim.cities || []) {
+    if (c.ruined != null) continue;
+    check(world.cells[c.cellId].ownerId === c.ownerId, seed, () => `year ${sim.year}: city ${c.name} held by ${c.ownerId}, its land by ${world.cells[c.cellId].ownerId}`);
+    check(new Set(c.works.filter(w => w.destroyed == null).map(w => w.type)).size === c.works.filter(w => w.destroyed == null).length, seed, () => `city ${c.name} has two standing works of one kind`);
+  }
+  for (const s of sim.societies) if (!s.extinct && s.order.type === 'horde') check(s.memory.horde, seed, () => `${s.name}: a horde without a khan's record`);
   for (const c of world.cells) {
     if (c.culture != null) check(sim.societies.some(s => s.id === c.culture), seed, () => `cell ${c.id}: unknown people ${c.culture}`);
     if (c.ownerId === null) continue;
