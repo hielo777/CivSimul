@@ -1,3 +1,8 @@
+<a id="readme-top"></a>
+
+![Status](https://img.shields.io/badge/status-under--development-yellow)
+[![Play in Browser](https://img.shields.io/badge/Play--Now-Browser-green?logo=google-chrome&logoColor=white)](https://hielo777.github.io/CivSimul/)
+
 # Civ Simul
 
 Simulates the history of a fictional planet: a single nomad band grows into many societies that discover skills, settle, expand, split, fight, convert, collapse, and produce rulers, prophets, inventors, generals, martyrs and rebels. Every event records its causes, so the history can be read as cause and effect.
