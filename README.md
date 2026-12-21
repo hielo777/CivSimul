@@ -8,7 +8,7 @@
 Simulates the history of a fictional planet: a single nomad band grows into many societies that discover skills, settle, expand, split, fight, convert, collapse, and produce rulers, prophets, inventors, generals, martyrs and rebels. Every event records its causes, so the history can be read as cause and effect.
 
 <p align="center">
-  <a href="https://hielo777.github.io/3DSlopes/">
+  <a href="https://hielo777.github.io/CivSimul/">
     <img src="Screenshot01.png" alt="Civilization Simulator" />
   </a>
   <br />
