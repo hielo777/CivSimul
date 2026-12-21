@@ -1,8 +1,13 @@
-# Civ Simul
+<a id="readme-top"></a>
+
+![Status](https://img.shields.io/badge/status-under--development-yellow)
+[![Play in Browser](https://img.shields.io/badge/Play--Now-Browser-green?logo=google-chrome&logoColor=white)](https://hielo777.github.io/CivSimul/)![GitHub last commit](https://img.shields.io/github/last-commit/hielo777/CivSimul)
+
+# 🔱 Civ Simul
 
 Simulates the history of a fictional planet: a single nomad band grows into many societies that discover skills, settle, expand, split, fight, convert, collapse, and produce rulers, prophets, inventors, generals, martyrs and rebels. Every event records its causes, so the history can be read as cause and effect.
 
-## Run
+## 💻 Run
 
 Needs Node.js 18 or later; there are no dependencies.
 
@@ -60,7 +65,9 @@ node demo.js --load=w42.civ 500 --book  # carry it on 500 more years: the same b
 
 The same seed always gives the same history.
 
-## Code layout
+<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
+
+## ℹ️ 📝 Code layout
 
 | File | What it holds |
 |---|---|
@@ -104,7 +111,9 @@ The same seed always gives the same history.
 
 The modules are standard ES modules, so the same code can run in a browser later.
 
-## World generation (`src/world.js`)
+<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
+
+## 🌎 World generation (`src/world.js`)
 
 The planet is built in layers, each derived from the ones before:
 
@@ -119,7 +128,9 @@ The planet is built in layers, each derived from the ones before:
 
 By default the planet has up to **two continents** separated by straits or open ocean (`continents: 1` gives one main landmass). Settings such as land share, continent size, number of continents and dry-belt strength are in `WORLD_DEFAULTS`. Override them with `createSim(seed, { width, height, world: { landFraction: 0.3 } })`. The default map is 48 × 30 cells, and the first band starts in a temperate river valley.
 
-## Skills (`src/tech.js`)
+<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
+
+## 🤺 Skills (`src/tech.js`)
 
 Every skill has an effect. Skills that depend on a resource (copper, bronze, iron) can use a trade partner's land, so tin can be bought from a neighbour.
 
@@ -142,7 +153,9 @@ Skills spread in three ways: discovery (more likely with a living inventor, curi
 
 **Travel.** People walk over land, so a strait stops them. Boats cross up to 2 ocean cells, which is enough for narrow straits; sailing crosses up to 7, which reaches islands and other continents. Seafaring societies under pressure send colonists overseas.
 
-## Food and population (`src/society.js`)
+<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
+
+## 🍖 Food and population (`src/society.js`)
 
 Each society has a **capacity** (how many people its land feeds) and a **pressure** (people ÷ capacity).
 
@@ -151,7 +164,7 @@ Each society has a **capacity** (how many people its land feeds) and a **pressur
 - **Hunger** is pressure after the granaries have been used. It decides famine deaths and births. Pressure itself (a full land) still drives expansion, splitting, land-hungry wars and discontent at having no room for the young.
 - **Famines** now come mostly from shocks that outlast the stores, and from nomads, who keep none. When a storing people starves, the chronicle cites **empty granaries**.
 
-## War at sea (`src/conflict.js`)
+## 🧜🏼‍♂️ War at sea (`src/conflict.js`)
 
 Peoples with ships can make war on anyone across the water, not just their land neighbours.
 - **Sea power** (`navalStrength`) needs boats (coastal craft, weak) or sailing (sea-going fleets), a coast to build them on, and a people that looks to the sea. Mercantile peoples are stronger at sea, since trade fleets double as war fleets.
@@ -162,7 +175,7 @@ Peoples with ships can make war on anyone across the water, not just their land 
 
 Overseas provinces lie far from the capital, so they are the first to break away when unrest leads to secession, unless the realm rules the waves: the stronger its fleet against the strongest in the world, the likelier unrest breaks out on the home landmass instead. In the viewer, a society's page shows its fleet compared with the strongest in the world.
 
-## Peoples inside states (`src/peoples.js`)
+## 🧑🏽‍🤝‍🧑🏽 Peoples inside states (`src/peoples.js`)
 
 Every cell remembers **which people lives there**, whoever rules it. Settling empty land plants the settlers' people; conquest, inherited crowns and seized provinces move the border, but the people on the land stay who they are. So a realm can hold several peoples: its own, and minorities it conquered or inherited.
 - **Weight on the realm.** Minorities make a realm harder to keep content, more so if they keep another faith.
@@ -173,7 +186,7 @@ Every cell remembers **which people lives there**, whoever rules it. Settling em
 
 In the viewer, the **Peoples** map colours each cell by the people living there and hatches the cells ruled by another people; a society's page lists the peoples in it.
 
-## Steppe hordes (`src/hordes.js`)
+## 🏇 Steppe hordes (`src/hordes.js`)
 
 The dry steppe feeds great herds only for those who move with them: a settled people's penned herds make little of steppe and desert, and farmers don't claim dry steppe unless a river makes it worth ploughing. So the open steppe stays with the nomads.
 - **Horse peoples** are nomads with animal husbandry whose range lies mostly on open land (steppe, grassland, desert). Mounted, they fight half again as hard.
@@ -181,11 +194,11 @@ The dry steppe feeds great herds only for those who move with them: a settled pe
 - **Khans.** Now and then a khan arises among a horse people (likelier among martial peoples, in hard times, with many horse peoples around) and unites the horse peoples within two steps of his own into one **horde**: a form of government with a khan or khatun at its head, more than twice as warlike as a monarchy and a third stronger.
 - **Fate of a horde.** A horde that conquers settled land settles there, and its khans rule the conquered lands as emperors. A horde still on the move usually breaks apart when its khan dies (an heir holds it together about a third of the time), and its tribes ride their own way.
 
-## Schisms (`src/schisms.js`)
+## ⛓️‍💥 Schisms (`src/schisms.js`)
 
 Once a faith is followed by four or more peoples (and is 40 years old), a reformer may rise among one of them, likelier among pious and unhappy peoples away from where the faith was born. The reformer breaks with it and founds a reformed faith of the same root ("the Pure Covenant of Olkara"); neighbours of the old faith may side with the reformer at once, and the new faith then spreads like any other, fastest while its reformer lives. A faith splits at most once in 80 years. Those who stay loyal resent the reformers, and faiths of one root hate each other more than strangers: **wars of heresy** are likelier than holy wars against other faiths, and the faiths call each other heretics in their chronicles.
 
-## Cities and great works (`src/cities.js`)
+## 🌆 Cities and great works (`src/cities.js`)
 
 - **Cities.** A city grows at the capital of a settled people of 2,000+ that has farmed for 50 years; large realms grow one more city for every 20 provinces, in their richest provinces. Cities are places, not peoples: they keep their names and monuments when the land changes hands, and fall into ruin when it is abandoned or devastated.
 - **Great works.** A prosperous, well-governed realm of 2,000+ builds monuments in its cities, most often under an ambitious ruler (and half as often again as an empire). The people pay in toil (a little happiness); the government gains glory (legitimacy). Each kind of work helps whoever holds the city:
@@ -200,7 +213,7 @@ Once a faith is followed by four or more peoples (and is 40 years old), a reform
 
 - **Sack.** A city taken in war is sacked half the time: walls thrown down, libraries and harbours burned, palaces looted, temples of another faith desecrated (each by chance). A city that passes in peace (inheritance, union, secession) keeps everything.
 
-## Governments (`src/orderTypes.js`, `src/orders.js`)
+## 👑 Governments (`src/orderTypes.js`, `src/orders.js`)
 
 Every society has a form of government, its **order**:
 
@@ -217,7 +230,7 @@ Every society has a form of government, its **order**:
 
 Each order has a **legitimacy** (0–1). It starts high, wears away with age, falls with famine, defeat, unhappiness and succession crises, and rises with victories, prosperity, charismatic rulers and each new reign. Young, legitimate orders are confident and expansive; discredited ones invite unrest, secession, revolution and coups. Exact effects are in the `ORDERS` table.
 
-## Diplomacy and alliances (`src/diplomacy.js`)
+## 🤝 Diplomacy and alliances (`src/diplomacy.js`)
 
 Kinship restrains war between related peoples, but it fades over the generations. **Trust** can take its place. It is built by trading, sharing a faith, and standing together as allies, and lost through war, betrayal and grudges. High trust restrains war between strangers almost as strongly as close kinship.
 
