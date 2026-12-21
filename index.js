@@ -28,4 +28,5 @@ export * from './src/history.js';
 export * from './src/hordes.js';
 export * from './src/schisms.js';
 export * from './src/cities.js';
+export * from './src/save.js';
 export * from './src/sim.js';

@@ -215,8 +215,11 @@ export function takeCensus(sim) {
 }
 
 /**
- * The whole simulation state. Everything in it is plain data, so it can be saved as JSON.
+ * The whole simulation state. Everything in it is plain data, except the random generator and the
+ * chronicle's class, so it can be saved as JSON (save.js).
  * @typedef {Object} Sim
+ * @property {number} seed       the seed it was created from
+ * @property {Object} options    map size and world settings it was created with
  * @property {number} year
  * @property {Object} world
  * @property {Society[]} societies   includes ended ones, so history can still name them
@@ -248,7 +251,7 @@ export function createSim(seed, { width = 48, height = 30, world: worldOptions =
                                  : world.cells.find(c => BIOMES[c.biome].habitable);
   const s = createSociety({ id: 1, year: 0, cellId: start.id, rng });
   setNomadRange(s, world);
-  const sim = { year: 0, world, societies: [s], relations: {}, chronicle: new Chronicle(), nextSocietyId: 2, rng,
+  const sim = { seed, options: { width, height, world: worldOptions }, year: 0, world, societies: [s], relations: {}, chronicle: new Chronicle(), nextSocietyId: 2, rng,
                 individuals: [], living: [], dynasties: [], faiths: [], census: [], cities: [] };
   takeCensus(sim);
   sim.chronicle.record({ year: 0, type: 'founding', actors: [s.id], cells: [start.id],

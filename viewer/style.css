@@ -196,3 +196,11 @@ span.chip[title] { cursor: help; }
 .book .events li.legend { font-style: italic; }
 .book .silence { margin: 8px 0 0; font: italic 12px var(--sans); color: var(--accent); }
 .details dd .note { color: var(--ink-3); font-size: 12px; }
+
+/* save, load, continue */
+.file-controls { margin-left: auto; }
+.file-controls #continue-group { display: flex; gap: 4px; align-items: center; }
+.flash { position: fixed; top: 64px; right: 16px; z-index: 50; max-width: 380px; padding: 10px 14px;
+  background: var(--paper); border: 1px solid var(--rule); border-left: 4px solid var(--accent);
+  border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.12); font-size: 13px; }
+.flash.bad { border-left-color: #b3412f; }

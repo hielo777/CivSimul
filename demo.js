@@ -1,4 +1,10 @@
-/** Command-line demo: node demo.js [seed] [years] [--tree] [--as=<society>] [--book] */
+/**
+ * Command-line demo: node demo.js [seed] [years] [--tree] [--as=<society>] [--book] [--save=<file>]
+ *                    node demo.js --load=<file> [more years] [...same options]
+ */
+import { readFileSync, writeFileSync } from 'fs';
+import { gzipSync, gunzipSync } from 'zlib';
+import { saveSim, loadSim } from './src/save.js';
 import { byId, listNames } from './src/util.js';
 import { totalPopulation } from './src/society.js';
 import { describeCauses } from './src/chronicle.js';
@@ -67,9 +73,26 @@ export function people(sim) {
   }
 }
 
-export function demo(seed = 7, years = 600, showTree = false, as = null, book = false) {
-  const sim = createSim(seed);
-  for (let t = 0; t < years; t += 5) step(sim, 5); // cycles of 5 years
+/** Write a world to a .civ file (gzipped JSON) */
+export function writeSave(sim, file) {
+  writeFileSync(file, gzipSync(JSON.stringify(saveSim(sim, { savedAt: new Date().toISOString() }))));
+}
+
+/** Read a world from a .civ file (gzipped or plain JSON) */
+export function readSave(file) {
+  let bytes = readFileSync(file);
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = gunzipSync(bytes);
+  return loadSim(bytes.toString('utf8'));
+}
+
+export function demo(seed = 7, years = 600, showTree = false, as = null, book = false, { load = null, save = null } = {}) {
+  const sim = load ? readSave(load) : createSim(seed);
+  seed = sim.seed ?? seed;
+  for (let t = 0; t < years; t += 5) step(sim, Math.min(5, years - t)); // cycles of 5 years
+  if (save) {
+    writeSave(sim, save);
+    console.error(`Saved year ${sim.year} of world ${seed} to ${save}`);
+  }
 
   const name = id => byId(sim, id).name;
   const x = { p: id => fullName(personById(sim, id)), f: id => sim.faiths[id - 1].name, e: (id, cap) => { const s = sim.epidemics[id - 1].name; return cap ? s[0].toUpperCase() + s.slice(1) : s; } };
@@ -102,7 +125,12 @@ export function demo(seed = 7, years = 600, showTree = false, as = null, book = 
   if (showTree) { console.log('\nFamily tree:'); printTree(sim); }
 }
 
-// node demo.js [seed] [years] [--tree] [--as=<society name or id>] [--book]
+// node demo.js [seed] [years] [--tree] [--as=<society name or id>] [--book] [--save=<file>]
+// node demo.js --load=<file> [more years] [--save=<file>] ...: carry a saved world on (0 more years by default)
 const args = process.argv.slice(2);
+const opt = name => args.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null;
 const nums = args.filter(a => !a.startsWith('--')).map(Number);
-demo(nums[0] || 7, nums[1] || 600, args.includes('--tree'), args.find(a => a.startsWith('--as='))?.slice(5) ?? null, args.includes('--book'));
+const load = opt('load'), save = opt('save');
+if (process.argv[1]?.endsWith('demo.js')) {
+  demo(load ? 0 : nums[0] || 7, load ? nums[0] || 0 : nums[1] || 600, args.includes('--tree'), opt('as'), args.includes('--book'), { load, save });
+}

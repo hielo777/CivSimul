@@ -23,6 +23,14 @@
       </label>
       <button type="submit" id="run" class="primary">Simulate</button>
     </form>
+    <div class="controls file-controls">
+      <span id="continue-group" hidden><button type="button" id="continue" title="Carry this world on; everything so far stays the same">Continue</button>
+        <select id="more" title="How many more years"><option value="100">+100 years</option><option value="250" selected>+250 years</option><option value="500">+500 years</option></select></span>
+      <button type="button" id="save" hidden title="Download this world as a .civ file, to load later">Save ⤓</button>
+      <button type="button" id="load" title="Open a saved .civ world (or drop the file on the page)">Load…</button>
+      <input type="file" id="load-file" accept=".civ,.json,.gz" hidden>
+    </div>
+    <div id="flash" class="flash" hidden></div>
     <div id="progress" class="progress" hidden><div class="bar"></div><span>Simulating…</span></div>
   </header>
 

@@ -12,11 +12,13 @@
  *  - the history book: chapters cover the whole run without gaps, every chapter has a title and summary,
  *    no text says undefined or NaN, and the same world always gets the same book; the same for the book
  *    as every other society tells it (now, and as told in an earlier year)
+ *  - save and load: a world saved halfway, loaded and run on, has exactly the history of one run straight
+ *    through, including after a save made from an annotated world, and a save survives a second round trip
  * Balance (how history feels) is checked separately by tools/balance.js.
  */
 import {
   createSim, step, NARRATE, annotateImportance, chronicleOf, accountsOf, fullName, personById, totalPopulation,
-  writeHistory, writeHistoryAs, historyToMarkdown,
+  writeHistory, writeHistoryAs, historyToMarkdown, serializeSim, loadSim,
 } from '../index.js';
 
 const SEEDS = [1, 2, 3, 7, 42];
@@ -25,11 +27,13 @@ let failures = 0, checks = 0;
 const fail = (seed, msg) => { failures++; if (failures <= 30) console.log(`  ✗ seed ${seed}: ${msg}`); };
 const check = (cond, seed, msg) => { checks++; if (!cond) fail(seed, msg()); };
 
-/** A compact fingerprint of a whole history */
+/** A compact fingerprint of a whole history (leaving out what annotateImportance adds) */
+const NOT_HISTORY = (k, v) => (k === 'firstInWorld' ? undefined : v);
 function fingerprint(sim) {
   let h = 2166136261;
   const add = s => { for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); };
-  for (const e of sim.chronicle.events) add(`${e.year}|${e.type}|${e.actors.join(',')}|${JSON.stringify(e.data)}`);
+  for (const e of sim.chronicle.events) add(`${e.year}|${e.type}|${e.actors.join(',')}|${JSON.stringify(e.data, NOT_HISTORY)}`);
+  add(String(sim.rng.state()));
   for (const s of sim.societies) add(`${s.id}:${Math.round(totalPopulation(s))}:${s.territory.length}`);
   return (h >>> 0).toString(16);
 }
@@ -128,6 +132,16 @@ for (const seed of SEEDS) {
   const again = createSim(seed);
   step(again, YEARS);
   check(print === fingerprint(again), seed, () => 'not deterministic: two runs of the same seed differ');
+  // save halfway (from an annotated world, as the viewer does), load, run on: the same history
+  const half = createSim(seed);
+  step(half, YEARS / 2);
+  annotateImportance(half.chronicle);
+  const text = serializeSim(half);
+  const loaded = loadSim(text);
+  check(serializeSim(loaded) === text, seed, () => 'a loaded world saves differently from the save it came from');
+  check(loaded.living.every(p => loaded.individuals.includes(p)), seed, () => 'loaded living people are copies, not the people themselves');
+  step(loaded, YEARS / 2);
+  check(print === fingerprint(loaded), seed, () => 'a world saved halfway and loaded goes on differently from one run straight through');
   chronicleChecks(sim, seed);
   bookChecks(sim, seed);
   console.log(`  seed ${seed}: ${sim.chronicle.events.length} events, ${sim.societies.length} societies`);

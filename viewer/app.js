@@ -5,7 +5,7 @@
 import {
   createSim, step, NARRATE, BIOMES, TECH, totalPopulation, fullName, personById,
   annotateImportance, ORDERS, rulerTitle, alliesOf, chronicleOf, accountsOf, navalStrength,
-  writeHistory, writeHistoryAs, historyToMarkdown, citiesAt,
+  writeHistory, writeHistoryAs, historyToMarkdown, citiesAt, saveSim, loadSim,
 } from '../index.js';
 
 /* ---------- constants ---------- */
@@ -99,35 +99,163 @@ function snapshot(sim) {
   return { year: sim.year, owners, cultures, soc, trade, alliances };
 }
 
-async function run(seed, years, continents = 2) {
+/** Step a world on by `years`, keeping a snapshot every 5 years, with a progress bar */
+async function advance(sim, snaps, years, label = 'Simulating…') {
   stopPlaying();
-  $('#run').disabled = true;
+  setBusy(true);
   const progress = $('#progress');
+  progress.querySelector('span').textContent = label;
   progress.hidden = false;
-  const sim = createSim(seed, { world: { continents } });
-  const snaps = [snapshot(sim)];
   for (let y = 0; y < years; y += SNAP_EVERY) {
     step(sim, SNAP_EVERY);
     snaps.push(snapshot(sim));
     if (snaps.length % 10 === 0) {
-      progress.style.setProperty('--p', `${Math.round((100 * y) / years)}%`);
       progress.querySelector('.bar').style.setProperty('--p', `${Math.round((100 * y) / years)}%`);
       await new Promise(r => setTimeout(r, 0)); // let the page repaint
     }
   }
+  progress.hidden = true;
+  setBusy(false);
+}
+
+function setBusy(busy) {
+  for (const id of ['#run', '#save', '#load', '#continue']) $(id).disabled = busy;
+}
+
+/** Show a world that is ready: from a fresh run, a continued one, or a loaded file */
+function present(sim, snaps, { keepView = false } = {}) {
   annotateImportance(sim.chronicle);
-  Object.assign(state, { sim, snaps, years, seed, t: years, selected: null, focusEvent: null, filtered: null, limit: 250 });
+  const years = sim.year;
+  const view = keepView ? {} : { t: years, selected: null, focusEvent: null };
+  Object.assign(state, { sim, snaps, years, seed: sim.seed, filtered: null, limit: 250, tellerBook: null, ...view });
+  if (keepView) state.t = Math.min(state.t, years);
   state.book = writeHistory(sim, linkSoc, X);
-  state.tellerBook = null;
   const slider = $('#year');
   slider.max = years;
-  slider.value = years;
+  slider.value = state.t;
   setupCanvas();
-  progress.hidden = true;
-  $('#run').disabled = false;
-  location.hash = `seed=${seed}&years=${years}&continents=${continents}`;
-  showDetailsHint();
-  renderAll();
+  $('#seed').value = sim.seed;
+  if (sim.options?.world?.continents) $('#continents').value = sim.options.world.continents;
+  setYearsChoice(years);
+  $('#continue-group').hidden = $('#save').hidden = false;
+  // a saved world is the same as its seed run for as many years, so the link still finds it
+  location.hash = `seed=${sim.seed}&years=${years}&continents=${sim.options?.world?.continents ?? 2}`;
+  if (!keepView) showDetailsHint();
+  renderAll(!keepView);
+}
+
+async function run(seed, years, continents = 2) {
+  const sim = createSim(seed, { world: { continents } });
+  const snaps = [snapshot(sim)];
+  await advance(sim, snaps, years);
+  present(sim, snaps);
+}
+
+/** Carry the current world on for more years; everything seen so far stays */
+async function continueRun(more) {
+  if (!state.sim) return;
+  await advance(state.sim, state.snaps, more, `Carrying on to year ${state.sim.year + more}…`);
+  present(state.sim, state.snaps, { keepView: true });
+  setYear(state.years);
+}
+
+/** Choose a run length in the Years menu, adding it if it isn't one of the usual ones (as after Continue) */
+function setYearsChoice(years) {
+  if (!(years > 0)) return;
+  const sel = $('#years');
+  if (![...sel.options].some(o => +o.value === years)) {
+    const o = new Option(String(years), String(years));
+    const after = [...sel.options].find(x => +x.value > years);
+    sel.add(o, after ?? null);
+  }
+  sel.value = String(years);
+}
+
+/* ---------- save and load ---------- */
+
+/**
+ * The viewer's snapshots go in the save too, so the map can still be scrubbed through all of history
+ * after loading. Cell owners and cultures are stored as changes since the previous snapshot.
+ */
+function packSnaps(snaps) {
+  let prevO = null, prevC = null;
+  const diff = (now, prev) => {
+    const out = [];
+    for (let i = 0; i < now.length; i++) if (now[i] !== (prev ? prev[i] : -1)) out.push(i, now[i]);
+    return out;
+  };
+  return snaps.map(s => {
+    const p = { year: s.year, owners: diff(s.owners, prevO), cultures: diff(s.cultures, prevC),
+      soc: [...s.soc], trade: s.trade, alliances: s.alliances };
+    prevO = s.owners; prevC = s.cultures;
+    return p;
+  });
+}
+
+function unpackSnaps(packed, cells) {
+  let prevO = new Int16Array(cells).fill(-1), prevC = new Int16Array(cells).fill(-1);
+  return packed.map(p => {
+    const owners = prevO.slice(), cultures = prevC.slice();
+    for (let i = 0; i < p.owners.length; i += 2) owners[p.owners[i]] = p.owners[i + 1];
+    for (let i = 0; i < p.cultures.length; i += 2) cultures[p.cultures[i]] = p.cultures[i + 1];
+    prevO = owners; prevC = cultures;
+    return { year: p.year, owners, cultures, soc: new Map(p.soc), trade: p.trade, alliances: p.alliances };
+  });
+}
+
+async function gzip(text) {
+  if (!window.CompressionStream) return new Blob([text]);
+  return new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+}
+
+async function readSaveFile(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) { // gzipped
+    if (!window.DecompressionStream) throw new Error('this browser cannot open compressed saves');
+    return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+async function saveWorld() {
+  if (!state.sim) return;
+  const data = saveSim(state.sim, { savedAt: new Date().toISOString(), viewer: { every: SNAP_EVERY, snaps: packSnaps(state.snaps) } });
+  const blob = await gzip(JSON.stringify(data));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `civ-simul-seed${state.sim.seed}-year${state.sim.year}.civ`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function loadWorld(file) {
+  stopPlaying();
+  try {
+    const data = JSON.parse(await readSaveFile(file));
+    const sim = loadSim(data);
+    let snaps;
+    if (data.viewer?.every === SNAP_EVERY) snaps = unpackSnaps(data.viewer.snaps, sim.world.cells.length);
+    else {
+      // a save from the command line has no map history: replay it from the seed for the map
+      if (sim.seed == null) throw new Error('this save has no map history and no seed to rebuild it from');
+      const replay = createSim(sim.seed, sim.options);
+      snaps = [snapshot(replay)];
+      await advance(replay, snaps, sim.year, 'Rebuilding the map history…');
+    }
+    present(sim, snaps);
+    flash(`Loaded ${file.name}: year ${sim.year}, ${sim.societies.filter(s => !s.extinct).length} societies alive.`);
+  } catch (err) {
+    flash(`Could not load ${file.name}: ${err.message}`, true);
+  }
+}
+
+function flash(text, bad = false) {
+  const el = $('#flash');
+  el.textContent = text;
+  el.classList.toggle('bad', bad);
+  el.hidden = false;
+  clearTimeout(flash.timer);
+  flash.timer = setTimeout(() => (el.hidden = true), 6000);
 }
 
 /* ---------- map ---------- */
@@ -963,6 +1091,12 @@ $('#book-voice').addEventListener('change', e => { state.bookVoice = e.target.va
 window.addEventListener('resize', () => state.mode === 'lineage' && state.sim && renderLineage());
 $('#show-earlier').addEventListener('click', () => { state.limit += 500; renderChronicle(false); });
 $('#random-seed').addEventListener('click', () => { $('#seed').value = 1 + Math.floor(Math.random() * 99999); });
+$('#save').addEventListener('click', saveWorld);
+$('#load').addEventListener('click', () => $('#load-file').click());
+$('#load-file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) loadWorld(f); });
+$('#continue').addEventListener('click', () => continueRun(+$('#more').value));
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) loadWorld(f); });
 $('#run-form').addEventListener('submit', e => { e.preventDefault(); run(+$('#seed').value || 1, +$('#years').value, +$('#continents').value); });
 document.addEventListener('keydown', e => {
   if (!state.sim || e.target.matches('input, select')) return;
@@ -975,6 +1109,6 @@ document.addEventListener('keydown', e => {
 
 const params = new URLSearchParams(location.hash.slice(1));
 if (params.get('seed')) $('#seed').value = params.get('seed');
-if (params.get('years')) $('#years').value = params.get('years');
+if (params.get('years')) setYearsChoice(+params.get('years'));
 if (params.get('continents')) $('#continents').value = params.get('continents');
 run(+$('#seed').value || 42, +$('#years').value || 1000, +$('#continents').value || 2);

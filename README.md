@@ -1,13 +1,8 @@
-<a id="readme-top"></a>
-
-![Status](https://img.shields.io/badge/status-under--development-yellow)
-[![Play in Browser](https://img.shields.io/badge/Play--Now-Browser-green?logo=google-chrome&logoColor=white)](https://hielo777.github.io/CivSimul/)![GitHub last commit](https://img.shields.io/github/last-commit/hielo777/CivSimul)
-
-# 🔱 Civ Simul
+# Civ Simul
 
 Simulates the history of a fictional planet: a single nomad band grows into many societies that discover skills, settle, expand, split, fight, convert, collapse, and produce rulers, prophets, inventors, generals, martyrs and rebels. Every event records its causes, so the history can be read as cause and effect.
 
-## 💻 Run
+## Run
 
 Needs Node.js 18 or later; there are no dependencies.
 
@@ -26,6 +21,8 @@ The simulation runs in the page. Choose a seed and a length, then explore:
 - **Told by:** switch the chronicle from the true history to the selected society's own chronicle (see *Biased chronicles*).
 - **Export chronicle:** downloads the chronicle exactly as shown (filters, year and teller) as a Markdown file.
 - **History:** the whole run as a book of chapters, one per age (see *The history book*). The ages also appear as a band under the timeline; click one, or a chapter's years, to see the map at the start of that age. **Told by → The selected society** shows the selected society's own book instead (see below). **Export book** downloads the book shown as Markdown.
+- **Continue:** carries the world on for 100, 250 or 500 more years. Everything up to now stays exactly as it was; the new years are the same as if the run had been that long from the start.
+- **Save ⤓ / Load…:** downloads the world as a `.civ` file (with its whole map history), and opens one again later, here or on another computer. You can also drop a `.civ` file on the page. A save made in the terminal has no map history; the viewer rebuilds it from the seed when you load it. See *Save and load*.
 - The address bar keeps the seed (`#seed=42&years=1000`), so a link reopens the same world.
 
 `npm run build` writes `dist/civ-simul.html`, a single self-contained file that opens straight from disk and can be shared.
@@ -46,23 +43,24 @@ This runs many seeds in parallel and prints the mean, median and range of wars (
 npm test          # regression tests on 5 worlds, then a build check (about 15 s)
 ```
 
-`tests/run.js` checks what no change may break: the same seed always gives the same history; every cell's owner lists the cell and the other way round; capitals lie inside their land; no negative or NaN numbers; ended societies hold nothing; causes always point back in time; every event can be narrated and told by every society; and the history book covers the whole run in chapters without gaps, with no broken text, and comes out the same every time. How history *feels* is the balance report's job.
+`tests/run.js` checks what no change may break: the same seed always gives the same history; every cell's owner lists the cell and the other way round; capitals lie inside their land; no negative or NaN numbers; ended societies hold nothing; causes always point back in time; every event can be narrated and told by every society; and the history book covers the whole run in chapters without gaps, with no broken text, and comes out the same every time; and a world saved halfway, loaded and run on, has exactly the history of one run straight through. How history *feels* is the balance report's job.
 
 **In the terminal:**
 
 ```
-node demo.js [seed] [years] [--tree] [--as=<society>] [--book]
+node demo.js [seed] [years] [--tree] [--as=<society>] [--book] [--save=<file>]
+node demo.js --load=<file> [more years] [same options]
 node demo.js 42 1000 --tree
 node demo.js 7 1000 --as=Qufi         # history as the Qufi tell it
 node demo.js 42 1000 --book           # the history book, as Markdown
 node demo.js 42 1000 --book --as=Mago # the book as the Mago tell it
+node demo.js 42 500 --save=w42.civ    # run 500 years and save the world
+node demo.js --load=w42.civ 500 --book  # carry it on 500 more years: the same book as 42 1000 --book
 ```
 
 The same seed always gives the same history.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## ℹ️ 📝 Code layout
+## Code layout
 
 | File | What it holds |
 |---|---|
@@ -95,6 +93,7 @@ The same seed always gives the same history.
 | `src/importance.js` | Scores events as major / notable / minor |
 | `src/perspective.js` | Biased chronicles: each society's own account of its history |
 | `src/sim.js` | Simulation state and the yearly loop |
+| `src/save.js` | Save and load: the whole world as JSON |
 | `index.js` | Re-exports everything, for a UI or experiments |
 | `demo.js` | Command-line demo |
 | `viewer/` | Browser viewer (`index.html`, `app.js`, `style.css`) |
@@ -105,9 +104,7 @@ The same seed always gives the same history.
 
 The modules are standard ES modules, so the same code can run in a browser later.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## 🌎 World generation (`src/world.js`)
+## World generation (`src/world.js`)
 
 The planet is built in layers, each derived from the ones before:
 
@@ -122,9 +119,7 @@ The planet is built in layers, each derived from the ones before:
 
 By default the planet has up to **two continents** separated by straits or open ocean (`continents: 1` gives one main landmass). Settings such as land share, continent size, number of continents and dry-belt strength are in `WORLD_DEFAULTS`. Override them with `createSim(seed, { width, height, world: { landFraction: 0.3 } })`. The default map is 48 × 30 cells, and the first band starts in a temperate river valley.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## 🤺 Skills (`src/tech.js`)
+## Skills (`src/tech.js`)
 
 Every skill has an effect. Skills that depend on a resource (copper, bronze, iron) can use a trade partner's land, so tin can be bought from a neighbour.
 
@@ -147,8 +142,6 @@ Skills spread in three ways: discovery (more likely with a living inventor, curi
 
 **Travel.** People walk over land, so a strait stops them. Boats cross up to 2 ocean cells, which is enough for narrow straits; sailing crosses up to 7, which reaches islands and other continents. Seafaring societies under pressure send colonists overseas.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
 ## Food and population (`src/society.js`)
 
 Each society has a **capacity** (how many people its land feeds) and a **pressure** (people ÷ capacity).
@@ -157,8 +150,6 @@ Each society has a **capacity** (how many people its land feeds) and a **pressur
 - **Granaries.** Settled societies with pottery keep food stores, counted in years of food. Each year a small levy goes in, even in lean years, plus half of any real surplus. In a bad year (drought, lost land) they draw on the stores before anyone starves. Writing and a legitimate government let them keep more. Spoilage takes 7 % a year, a lost war plunders 40 %, and people who leave or are annexed take their share with them.
 - **Hunger** is pressure after the granaries have been used. It decides famine deaths and births. Pressure itself (a full land) still drives expansion, splitting, land-hungry wars and discontent at having no room for the young.
 - **Famines** now come mostly from shocks that outlast the stores, and from nomads, who keep none. When a storing people starves, the chronicle cites **empty granaries**.
-
-
 
 ## War at sea (`src/conflict.js`)
 
@@ -189,8 +180,6 @@ The dry steppe feeds great herds only for those who move with them: a settled pe
 - **Raids.** They ride against settled neighbours for grain (two-fifths of the granaries) and captives, and ride home: "The horsemen of the Toyo raid the Luveka".
 - **Khans.** Now and then a khan arises among a horse people (likelier among martial peoples, in hard times, with many horse peoples around) and unites the horse peoples within two steps of his own into one **horde**: a form of government with a khan or khatun at its head, more than twice as warlike as a monarchy and a third stronger.
 - **Fate of a horde.** A horde that conquers settled land settles there, and its khans rule the conquered lands as emperors. A horde still on the move usually breaks apart when its khan dies (an heir holds it together about a third of the time), and its tribes ride their own way.
-
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
 
 ## Schisms (`src/schisms.js`)
 
@@ -282,7 +271,13 @@ Accounts are made when the history is read, and the same teller always tells an 
 
 The true book uses the true history, and the same world always gets the same book, true or told. It draws on `sim.census`, a count of peoples, souls and realm sizes taken every 10 years; the census uses no randomness, so it changes nothing that happens. `historyToMarkdown(book)` gives it as text.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
+## Save and load (`src/save.js`)
+
+`saveSim(sim)` turns a world into a plain object for JSON: the map, every society, person, dynasty, faith, city and event, the census, and the random generator's position (`mulberry32` exposes it as `rng.state()`). `loadSim(json)` makes it a world again, which steps on as if it had never stopped: a world saved in year 500 and run 500 more years has the same history, event for event, as one run straight to 1000 (`npm test` checks this on every test world). That is also why a save made in the viewer and continued there gives the same book as a longer run of the same seed.
+
+A save file (`.civ`) is gzipped JSON, about 0.3 MB for 1000 years (1.8 MB unpacked); the viewer adds its map snapshots, stored as changes since the previous one. Plain `.json` loads too. Each file carries `format: 'civ-simul'` and a `version`; a file from a newer version is refused with a clear message.
+
+What a save does *not* do yet: keep step with changes to the simulation's rules. A save loads fine after a rules change, and its past stays as it was, but the years after that follow the new rules, so they won't match a fresh run of the same seed. If a later version adds new kinds of state, old saves will need a small upgrade step in `loadSim` (the `version` field is there for that).
 
 ## The yearly loop (`src/sim.js`)
 
@@ -293,5 +288,3 @@ The true book uses the true history, and the same world always gets the same boo
 5. Contact and war between neighbours, and across the sea for peoples with fleets. Wars start from grudges, land hunger (a land past full), lost lands, ambition, martial culture, faith and heresy, plunder (horse peoples raiding the settled), held back by kinship, trust, war weariness and a 10–25-year truce after each war.
 6. Cities: new owners, sacks, ruins, new cities and great works.
 7. Relations fade: kinship over generations, grudges over decades. Every 10 years, a census for the history book.
-
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
