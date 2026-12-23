@@ -6,6 +6,7 @@ import {
   createSim, step, NARRATE, BIOMES, TECH, totalPopulation, fullName, personById,
   annotateImportance, ORDERS, rulerTitle, alliesOf, chronicleOf, accountsOf, navalStrength,
   writeHistory, writeHistoryAs, historyToMarkdown, citiesAt, saveSim, loadSim,
+  involved, deedPhrases, legacyOf, characterOf,
 } from '../index.js';
 
 /* ---------- constants ---------- */
@@ -77,6 +78,14 @@ const pct = (y, from, to) => `${(100 * (y - from)) / Math.max(1, to - from)}%`;
 const narrate = e => (NARRATE[e.type] ? NARRATE[e.type](e, linkSoc, X) : e.type);
 const linkEv = (e, text) => `<a class="ev" data-ev="${e.id}">${text}</a>`;
 const causeText = c => esc(c.key.replace(/_/g, ' '));
+/** A cause chip; a cause with a person behind it ('ambitious ruler') names them */
+const causeChip = c => `<span class="chip">${causeText(c)}${c.personId ? `: ${linkPer(c.personId)}` : ''}</span>`;
+/** How a person shaped an event (deeds.js credits) */
+const PART = { ordered: 'ordered it', defended: 'ruled the defenders', led: 'led an army', conquered: 'the conqueror', fell: 'ruled the fallen realm',
+  sacked: 'ordered the sack', expanded: 'ruled', founded: 'ruled', allied: 'swore it', betrayed: 'broke it', preached: 'their faith',
+  united: 'took the crown', lost: 'ruled the losing side' };
+/** Legacy in words (deeds.js legacyOf) */
+const legacyWord = v => (v >= 60 ? 'world-changing' : v >= 30 ? 'great' : v >= 10 ? 'notable' : v >= 3 ? 'modest' : 'slight');
 
 /* ---------- running the simulation ---------- */
 
@@ -723,10 +732,15 @@ function showDetailsHint() {
   $('#details').innerHTML = '<p class="hint">Click a society on the map, or any name or event in the chronicle.</p>';
 }
 
-function eventList(events, max = 25) {
+function eventList(events, max = 25, personId = null) {
   if (!events.length) return '<p class="hint">None.</p>';
+  const part = e => {
+    if (personId === null || e.people.includes(personId)) return '';
+    const as = (e.credits || []).filter(c => c.id === personId).map(c => PART[c.as] || c.as);
+    return as.length ? ` <span class="part">${esc(as.join(', '))}</span>` : '';
+  };
   return `<ul class="events">${events.slice(0, max).map(e =>
-    `<li data-ev="${e.id}"><span class="yr">${e.year}</span>${narrate(e)}</li>`).join('')}</ul>`;
+    `<li data-ev="${e.id}"><span class="yr">${e.year}</span>${narrate(e)}${part(e)}</li>`).join('')}</ul>`;
 }
 
 /**
@@ -821,7 +835,7 @@ function showDynasty(id) {
   const reigns = reignsOf(d), from = d.founded, to = d.ended ?? sim.year;
   const founder = personById(sim, d.founderId);
   const events = sim.chronicle.events.filter(e => e.year >= from && e.year <= to && e.importance >= 2 &&
-    (e.people.some(pid => d.rulers.includes(pid)) || e.data?.house === d.name));
+    (involved(e).some(pid => d.rulers.includes(pid)) || e.data?.house === d.name));
   $('#details').innerHTML = `
     <h2>${esc(d.name)}</h2>
     <p class="sub">Rulers of the ${linkSoc(d.societyId)} · ${from}–${d.ended ?? 'today'} (${to - from} years) · founded by ${linkPer(founder.id)}</p>
@@ -926,7 +940,7 @@ function showSociety(id) {
     .map(([t, k]) => `<span class="chip" title="${esc(TECH[t].about)} (${k.source} ${k.acquired})">${esc(TECH[t].name)}</span>`).join('');
   const traits = Object.entries(s.traits).map(([k, v]) =>
     `<span>${k}</span><span class="bar"><i style="width:${Math.round(v * 100)}%"></i></span>`).join('');
-  const people = sim.individuals.filter(p => p.societyId === id && p.role !== 'martyr' && (p.tally.won || p.tally.discoveries ||
+  const people = sim.individuals.filter(p => p.societyId === id && p.role !== 'martyr' && (p.tally.won || p.tally.discoveries || legacyOf(sim, p.id) >= 10 ||
     ['prophet', 'trendsetter', 'rebel', 'chief', 'statesman'].includes(p.role) || (p.role === 'ruler' && (p.died ?? sim.year) - p.roleSince >= 5)))
     .sort((a, b) => a.born - b.born);
   const events = sim.chronicle.events.filter(e => e.actors.includes(id) && e.importance >= 2);
@@ -951,26 +965,41 @@ function showPerson(id) {
   const p = personById(sim, id);
   if (!p) return;
   const dyn = p.dynastyId ? sim.dynasties[p.dynastyId - 1] : null;
-  const events = sim.chronicle.events.filter(e => e.people.includes(id));
+  const events = sim.chronicle.events.filter(e => involved(e).includes(id));
+  const deeds = deedPhrases(sim, id, linkSoc, X);
+  const legacy = legacyOf(sim, id);
+  const character = characterOf(sim, id);
   const traits = Object.entries(p.traits).map(([k, v]) =>
     `<span>${k}</span><span class="bar"><i style="width:${Math.round(v * 100)}%"></i></span>`).join('');
   const deaths = { natural: 'of natural causes', battle: 'in battle', martyred: 'as a martyr', deposed: 'deposed',
                    fell_with_people: 'with their people' };
-  const t = p.tally;
   $('#details').innerHTML = `
     <h2>${esc(fullName(p))}</h2>
     <p class="sub">${ROLE_LABELS[p.role]} of ${linkSoc(p.societyId)} · born ${p.born}` +
     `${p.died !== null ? `, died ${p.died} ${deaths[p.death] || ''} (aged ${p.died - p.born})` : ' · still alive'}</p>
+    ${character ? `<p class="character">${esc(character[0].toUpperCase() + character.slice(1))}.</p>` : ''}
     <dl>
+      <dt>Legacy</dt><dd>${legacyWord(legacy)} <span class="note">(${legacy})</span></dd>
       ${p.role === 'ruler' ? `<dt>Reign</dt><dd>${p.roleSince}–${p.died ?? 'today'}</dd>` : ''}
       ${dyn ? `<dt>Dynasty</dt><dd>${linkDyn(dyn.id)} (${dyn.founded}–${dyn.ended ?? 'today'}, ${dyn.rulers.length} rulers)</dd>` : ''}
-      ${t.wars ? `<dt>Wars</dt><dd>${t.wars} fought, ${t.won} won${t.conquests ? `, ${t.conquests} conquests` : ''}</dd>` : ''}
-      ${t.discoveries ? `<dt>Discoveries</dt><dd>${t.discoveries}</dd>` : ''}
     </dl>
+    <h3>Deeds</h3>${deeds.length ? `<ul class="deeds">${deeds.map(d => `<li>${d[0].toUpperCase() + d.slice(1)}</li>`).join('')}</ul>` : '<p class="hint">Nothing that changed history.</p>'}
     <h3>Life <span class="note">dots are events; click one</span></h3>${personTimeline(p, events)}
     <h3>Character</h3><div class="bars">${traits}</div>
-    <h3>Appears in</h3>${eventList(events, 40)}`;
+    <h3>Appears in <span class="note">and how they shaped it</span></h3>${eventList(events, 60, id)}`;
   showTab('details');
+}
+
+/** Who took part in an event, and who shaped it (deeds.js) */
+function peopleOf(e) {
+  const ids = involved(e);
+  if (!ids.length) return '';
+  const rows = ids.map(id => {
+    const as = (e.credits || []).filter(c => c.id === id).map(c => PART[c.as] || c.as);
+    const lead = e.people[0] === id && !as.length ? 'led it' : e.people.includes(id) && !as.length ? 'took part' : as.join(', ');
+    return `<li>${linkPer(id)} <span class="part">${esc(lead)}</span></li>`;
+  });
+  return `<h3>People</h3><ul class="people-of">${rows.join('')}</ul>`;
 }
 
 /** Each society involved tells the event its own way, or leaves it out */
@@ -988,7 +1017,7 @@ function showEvent(id) {
   if (!e) return;
   state.focusEvent = e;
   // Why: conditions at the time, then the chain of earlier events, walked back in time
-  const conds = ev => ev.causes.filter(c => c.kind === 'condition').map(c => `<span class="chip">${causeText(c)}</span>`).join(' ');
+  const conds = ev => ev.causes.filter(c => c.kind === 'condition').map(causeChip).join(' ');
   const linked = ev => ev.causes.filter(c => c.kind === 'event').map(c => sim.chronicle.get(c.eventId));
   const tree = ev => `<li><span class="yr">${ev.year}</span>${linkEv(ev, narrate(ev))} ${conds(ev)}` +
     (linked(ev).length ? `<ul class="tree">${linked(ev).map(tree).join('')}</ul>` : '') + '</li>';
@@ -999,6 +1028,7 @@ function showEvent(id) {
     <h3>Why it happened</h3>
     ${e.causes.length ? `<div class="chips">${conds(e)}</div>` +
       (linked(e).length ? `<ul class="tree">${linked(e).map(tree).join('')}</ul>` : '') : '<p class="hint">No recorded causes.</p>'}
+    ${peopleOf(e)}
     <h3>How each side tells it</h3>${accountsHtml(e)}
     <h3>What it led to</h3>${eventList(led)}`;
   showTab('details');

@@ -53,12 +53,12 @@ function findThreats(sim) {
   return threats;
 }
 
-function endAlliance(sim, al, reason, causes = []) {
+function endAlliance(sim, al, reason, causes = [], brokenBy = null) {
   al.ended = sim.year;
   const a = byId(sim, al.a), b = byId(sim, al.b);
   if (a.extinct || b.extinct) return; // nothing to tell: one side is gone
   sim.chronicle.record({ year: sim.year, type: 'alliance_broken', actors: [al.a, al.b], causes,
-    data: { reason, years: sim.year - al.since, allianceId: al.id } });
+    data: { reason, years: sim.year - al.since, allianceId: al.id, ...(brokenBy !== null ? { brokenBy } : {}) } });
 }
 
 export function diplomacyPhase(sim) {
@@ -91,7 +91,7 @@ export function diplomacyPhase(sim) {
       const ruler = currentRuler(sim, x);
       if (ruler && ruler.traits.ambition > 0.8 && militaryStrength(x) > 2 * militaryStrength(y) && rng() < 0.01) {
         addGrievance(rel, y.id, 0.2);
-        endAlliance(sim, al, 'ambition', [{ kind: 'condition', key: 'ambitious_ruler' }]);
+        endAlliance(sim, al, 'ambition', [{ kind: 'condition', key: 'ambitious_ruler' }], x.id);
         al.brokenBy = x.id;
         break;
       }

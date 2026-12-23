@@ -15,6 +15,7 @@ import { BIOMES, createWorld, dist } from './world.js';
 import { TECH } from './tech.js';
 import { canDiscover, cellCapacity, createSociety, demographyYear, rangeCapacity, recoverLand, setNomadRange, territoryCells, totalPopulation, updateCapacity, updateLand, updateStores } from './society.js';
 import { Chronicle } from './chronicle.js';
+import { watch } from './deeds.js';
 import { checkExtinction, isAncestorOrSelf } from './relations.js';
 import { tryExpand, trySplit } from './growth.js';
 import { rollDisasters } from './disasters.js';
@@ -24,6 +25,7 @@ import { createIndividual, individualsPhase, leadershipMood, livingWith } from '
 
 export function step(sim, years) {
   const { world, chronicle, rng } = sim;
+  watch(sim); // credit people in the events this sim records (deeds.js)
   for (let y = 0; y < years; y++) {
     sim.year++;
     recoverLand(world);
@@ -253,6 +255,7 @@ export function createSim(seed, { width = 48, height = 30, world: worldOptions =
   setNomadRange(s, world);
   const sim = { seed, options: { width, height, world: worldOptions }, year: 0, world, societies: [s], relations: {}, chronicle: new Chronicle(), nextSocietyId: 2, rng,
                 individuals: [], living: [], dynasties: [], faiths: [], census: [], cities: [] };
+  watch(sim);
   takeCensus(sim);
   sim.chronicle.record({ year: 0, type: 'founding', actors: [s.id], cells: [start.id],
     data: { population: Math.round(totalPopulation(s)) } });

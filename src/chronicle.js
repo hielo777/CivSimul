@@ -6,6 +6,7 @@
  * @property {string} key          e.g. 'famine', 'soil_depletion', 'overpopulation'
  * @property {number} [eventId]    when kind === 'event': link to an earlier event
  * @property {number} [value]      the measured value that triggered it
+ * @property {number} [personId]   a person behind it ('ambitious_ruler', 'cruel_ruler'): see deeds.js
  */
 
 /**
@@ -14,7 +15,8 @@
  * @property {number} year
  * @property {string} type         'founding' | 'discovery' | 'knowledge_lost' | 'famine' | 'migration' | …
  * @property {number[]} actors     society ids
- * @property {number[]} people     notable individuals involved (ids)
+ * @property {number[]} people     notable individuals in the story (ids; people[0] is who led it)
+ * @property {{id:number, as:string}[]} [credits]  people who shaped it, and how (deeds.js)
  * @property {number[]} cells
  * @property {Cause[]} causes
  * @property {Object} data         type-specific payload
@@ -27,6 +29,7 @@ export class Chronicle {
   record({ year, type, actors = [], cells = [], causes = [], people = [], data = {} }) {
     const ev = { id: this.nextId++, year, type, actors, cells, causes, people, data };
     this.events.push(ev);
+    Chronicle.onRecord?.(this, ev); // deeds.js credits the people who shaped it
     return ev.id;
   }
 

@@ -11,6 +11,7 @@ import { byId, clamp01, randInt } from './util.js';
 import { makeName, totalPopulation } from './society.js';
 import { neighborSocieties, recentTroubles } from './relations.js';
 import { ORDERS, newOrder, adjustLegitimacy, rulerTitle } from './orderTypes.js';
+import { deedEpithet } from './deeds.js';
 
 /**
  * @typedef {Object} Individual
@@ -26,7 +27,8 @@ import { ORDERS, newOrder, adjustLegitimacy, rulerTitle } from './orderTypes.js'
  * @property {string|null} death    'natural' | 'battle' | 'martyred' | 'deposed' | 'fell_with_people'
  * @property {{ambition:number, zeal:number, curiosity:number, cruelty:number, charisma:number}} traits  0–1
  * @property {number|null} dynastyId
- * @property {{wars:number, won:number, conquests:number, discoveries:number}} tally
+ * @property {{wars:number, won:number, conquests:number, discoveries:number}} tally  wars led (as general, or as an ambitious ruler)
+ * @property {Object<string, number>} [deeds]  counts of everything they did or shaped (deeds.js)
  */
 
 /**
@@ -90,7 +92,8 @@ function epithetFor(sim, ind) {
   if (!['ruler', 'general'].includes(ind.role)) return null;
   const reign = sim.year - ind.roleSince;
   if (ind.tally.conquests >= 2) return 'the Conqueror';
-  if (ind.tally.won >= 3) return 'the Victorious';
+  const earned = deedEpithet(ind, reign);
+  if (earned) return earned;
   if (ind.role === 'ruler' && reign <= 2) return 'the Brief';
   if (ind.role === 'ruler' && reign >= 40) return 'the Old';
   const t = ind.traits;

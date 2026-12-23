@@ -14,6 +14,7 @@
 import { NARRATE } from './narrate.js';
 import { TECH } from './tech.js';
 import { listNames } from './util.js';
+import { deedPhrases, involved, legacyOf } from './deeds.js';
 import { annotateImportance } from './importance.js';
 import { chronicleOf, concerns, keeperAt, nameOther, voiceOf } from './perspective.js';
 
@@ -415,59 +416,26 @@ function keyEvents(sim, ch, evs, main, n, x, max = 8, anchors = new Set()) {
   return picked.sort((a, b) => a.id - b.id).map(e => ({ event: e, text: NARRATE[e.type](e, n, x) }));
 }
 
+/**
+ * The figures of an age: the people who changed it most (their legacy within the age, deeds.js), plus a little
+ * for appearing in its great events. Each comes with what they did in that age, greatest deeds first.
+ */
 function figures(sim, evs, n, x, max = 3, only = null) {
-  const score = new Map(), deeds = new Map(), led = new Map();
-  const bump = (id, v) => score.set(id, (score.get(id) || 0) + v);
-  const deed = (id, d) => { if (!deeds.has(id)) deeds.set(id, []); if (!deeds.get(id).includes(d)) deeds.get(id).push(d); };
+  const score = new Map();
   for (const e of evs) {
-    const w = e.importance ** 2;
-    for (const id of e.people) bump(id, w);
-    if (e.type === 'war') for (const [side, ids] of Object.entries(e.data.leaders || {})) for (const id of ids) {
-      bump(id, w * 0.6);
-      const l = led.get(id) || { wars: 0, won: 0 };
-      l.wars++; if (e.data.winner === +side) l.won++;
-      led.set(id, l);
-    }
-    const p = e.people[0];
-    switch (e.type) {
-      case 'faith_founded': deed(p, `founded ${x.f(e.data.faithId)}`); break;
-      case 'discovery': if (e.data.inventor) { deed(e.data.inventor, `invented ${TECH[e.data.tag].name.toLowerCase()}`); bump(e.data.inventor, w); } break;
-      case 'dynasty_founded': deed(p, `founded the ${e.data.house}`); break;
-      case 'succession_crisis': if (e.data.outcome === 'usurped') deed(e.data.claimant, 'seized the throne'); break;
-      case 'usurpation': deed(e.data.general, `seized power over the ${n(e.actors[0])}`); break;
-      case 'new_order': deed(e.data.leader, e.data.to === 'empire' ? `proclaimed the ${n(e.actors[0])} an empire`
-                                          : `made the ${n(e.actors[0])} a${e.data.to === 'military' ? ' military state' : ` ${e.data.to}`}`); break;
-      case 'secession': if (p) deed(p, `led the ${n(e.actors[1])} to independence`); break;
-      case 'revolt': if (p) deed(p, `led the ${e.data.people} to freedom`); break;
-      case 'martyrdom': deed(p, `died a martyr resisting the ${n(e.actors[1])}`); break;
-      case 'conquest': { const c = conquerorOf(sim, e); if (c) { deed(c, `conquered the ${n(e.actors[1])}`); bump(c, w); } break; }
-      case 'horde_rises': deed(e.data.khan, `united the ${listNames(e.actors.slice(1).map(n))} into a horde`); break;
-      case 'schism': deed(p, `founded ${x.f(e.data.faithId)}`); break;
-      case 'great_work': if (e.data.builder) { deed(e.data.builder, `built ${e.data.name}`); bump(e.data.builder, w); } break;
-    }
+    for (const id of involved(e)) score.set(id, score.get(id) || 0);
+    for (const id of e.people) score.set(id, score.get(id) + 0.5 * e.importance ** 2);
   }
-  for (const [id, d] of deeds) bump(id, d.length * 3);
-  return [...score.entries()].filter(([id]) => !only || only.has(sim.individuals[id - 1].societyId)).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, max).map(([id]) => {
-    const ind = sim.individuals[id - 1];
-    const l = led.get(id);
-    const list = [...(deeds.get(id) || [])];
-    if (l && l.wars >= 2) list.push(`led ${count(l.wars, 'war')}${l.won ? ` and won ${l.won === l.wars ? (l.wars === 2 ? 'both' : 'them all') : WORDS[l.won] ?? l.won}` : ''}`);
-    const role = { chief: 'chief', ruler: 'ruler', prophet: 'prophet', inventor: 'inventor', general: 'general', martyr: 'martyr',
-                   trendsetter: 'tastemaker', rebel: 'rebel', statesman: 'statesman' }[ind.role] || ind.role;
-    const life = ind.died !== null ? `${Math.max(0, ind.born)}–${ind.died}` : `born ${Math.max(0, ind.born)}`;
-    return { id, text: `${x.p(id)}, ${role} of the ${n(ind.societyId)} (${life})` + (list.length ? `: ${listNames(mergeDeeds(list).slice(0, 3))}.` : '.') };
-  });
-}
-
-/** "invented Agriculture" + "invented Irrigation" → "invented Agriculture and Irrigation" */
-function mergeDeeds(list) {
-  const out = [];
-  for (const d of list) {
-    const [verb, ...rest] = d.split(' ');
-    const same = out.find(o => o.verb === verb && ['invented', 'conquered', 'founded', 'built'].includes(verb));
-    if (same) same.objs.push(rest.join(' ')); else out.push({ verb, objs: [rest.join(' ')] });
-  }
-  return out.map(o => `${o.verb} ${listNames(o.objs)}`);
+  for (const id of score.keys()) score.set(id, score.get(id) + legacyOf(sim, id, evs));
+  return [...score.entries()].filter(([id]) => !only || only.has(sim.individuals[id - 1].societyId))
+    .sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, max).map(([id]) => {
+      const ind = sim.individuals[id - 1];
+      const list = deedPhrases(sim, id, n, x, evs);
+      const role = { chief: 'chief', ruler: 'ruler', prophet: 'prophet', inventor: 'inventor', general: 'general', martyr: 'martyr',
+                     trendsetter: 'tastemaker', rebel: 'rebel', statesman: 'statesman' }[ind.role] || ind.role;
+      const life = ind.died !== null ? `${Math.max(0, ind.born)}–${ind.died}` : `born ${Math.max(0, ind.born)}`;
+      return { id, text: `${x.p(id)}, ${role} of the ${n(ind.societyId)} (${life})` + (list.length ? `: ${listNames(list.slice(0, 3))}.` : '.') };
+    });
 }
 
 /* ---------- the book ---------- */

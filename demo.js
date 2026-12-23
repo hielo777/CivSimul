@@ -14,6 +14,7 @@ import { annotateImportance } from './src/importance.js';
 import { historyToMarkdown, writeHistory, writeHistoryAs } from './src/history.js';
 import { createSim, step } from './src/sim.js';
 import { fullName, personById } from './src/individuals.js';
+import { characterOf, deedPhrases, legacyOf } from './src/deeds.js';
 
 export function describeFate(sim, s) {
   const by = listNames(s.successorIds.map(id => byId(sim, id).name));
@@ -54,12 +55,14 @@ export function people(sim) {
   const roles = {};
   for (const p of sim.individuals) roles[p.role] = (roles[p.role] || 0) + 1;
   console.log(`\nNotable people: ${sim.individuals.length} — ${JSON.stringify(roles)}`);
-  const rulers = sim.individuals.filter(p => p.role === 'ruler' && p.died !== null)
-    .sort((a, b) => (b.tally.conquests * 3 + b.tally.won) - (a.tally.conquests * 3 + a.tally.won)).slice(0, 5);
-  console.log('Most famous rulers:');
-  for (const r of rulers) {
-    console.log(`  ${fullName(r)} of the ${byId(sim, r.societyId).name}, reigned ${r.died - r.roleSince} years ` +
-      `(${r.tally.won} victories, ${r.tally.conquests} conquests; died: ${r.death})`);
+  // The people who changed the world most, by legacy (deeds.js), with what they did
+  const great = sim.individuals.map(p => [p, legacyOf(sim, p.id)]).sort((a, b) => b[1] - a[1] || a[0].id - b[0].id).slice(0, 6);
+  const name = id => byId(sim, id).name, x = { f: id => sim.faiths[id - 1].name };
+  console.log('Greatest figures:');
+  for (const [p, v] of great) {
+    const what = characterOf(sim, p.id);
+    console.log(`  ${fullName(p)}, ${p.role} of the ${name(p.societyId)} (${Math.max(0, p.born)}–${p.died ?? ''}; legacy ${v})${what ? `, ${what}` : ''}: ` +
+      `${deedPhrases(sim, p.id, name, x).slice(0, 3).join('; ')}`);
   }
   const dyn = [...sim.dynasties].sort((a, b) => ((b.ended ?? sim.year) - b.founded) - ((a.ended ?? sim.year) - a.founded)).slice(0, 3);
   console.log('Longest dynasties:');

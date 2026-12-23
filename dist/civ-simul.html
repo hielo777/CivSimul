@@ -213,6 +213,15 @@ span.chip[title] { cursor: help; }
   border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.12); font-size: 13px; }
 .flash.bad { border-left-color: #b3412f; }
 
+/* deeds and legacy */
+.details .character { font: italic 15px var(--serif); margin: -4px 0 10px; color: var(--ink-2); }
+.details ul.deeds { list-style: none; padding: 0; margin: 0; }
+.details ul.deeds li { padding: 3px 0 3px 14px; position: relative; font-family: var(--serif); }
+.details ul.deeds li::before { content: "—"; position: absolute; left: 0; color: var(--ink-3); }
+.part { font: 11px var(--sans); color: var(--accent); margin-left: 6px; white-space: nowrap; }
+.details ul.people-of { list-style: none; padding: 0; }
+.details ul.people-of li { padding: 2px 0; font-family: var(--serif); }
+
 </style>
 </head>
 <body>
@@ -339,6 +348,7 @@ const __src_chronicle_js = (() => {
  * @property {string} key          e.g. 'famine', 'soil_depletion', 'overpopulation'
  * @property {number} [eventId]    when kind === 'event': link to an earlier event
  * @property {number} [value]      the measured value that triggered it
+ * @property {number} [personId]   a person behind it ('ambitious_ruler', 'cruel_ruler'): see deeds.js
  */
 
 /**
@@ -347,7 +357,8 @@ const __src_chronicle_js = (() => {
  * @property {number} year
  * @property {string} type         'founding' | 'discovery' | 'knowledge_lost' | 'famine' | 'migration' | …
  * @property {number[]} actors     society ids
- * @property {number[]} people     notable individuals involved (ids)
+ * @property {number[]} people     notable individuals in the story (ids; people[0] is who led it)
+ * @property {{id:number, as:string}[]} [credits]  people who shaped it, and how (deeds.js)
  * @property {number[]} cells
  * @property {Cause[]} causes
  * @property {Object} data         type-specific payload
@@ -360,6 +371,7 @@ class Chronicle {
   record({ year, type, actors = [], cells = [], causes = [], people = [], data = {} }) {
     const ev = { id: this.nextId++, year, type, actors, cells, causes, people, data };
     this.events.push(ev);
+    Chronicle.onRecord?.(this, ev); // deeds.js credits the people who shaped it
     return ev.id;
   }
 
@@ -1576,6 +1588,330 @@ function alliesOf(sim, s) {
 return { relKey, getRelation, setRelation, grievanceOf, addGrievance, isAncestorOrSelf, treeKinship, killFraction, movePeople, learnFrom, neighborSocieties, recentTroubles, endSociety, uniqueName, spawnChild, checkExtinction, allianceBetween, alliesOf };
 })();
 
+// ---- src/deeds.js
+const __src_deeds_js = (() => {
+/**
+ * Deeds and legacy: who shaped each event, what each person did in their life, and how much they changed the world.
+ *
+ * People tilt history all the time (an ambitious ruler makes war likelier, a living prophet spreads a faith three
+ * times faster, an unloved ruler drives provinces to break away), but an event's `people` only lists who appears
+ * in its story ("a revolt led by X"). So every event also gets `credits`: the people who shaped it, each with a part:
+ *
+ *   ordered   the ruler whose realm started a war        defended   the ruler whose realm was attacked
+ *   led       a general or ruler who led an army          conquered  a ruler or general whose realm conquered another
+ *   sacked    the ruler whose armies sacked a city        expanded   the ruler under whom new land was settled
+ *   allied    a ruler who swore an alliance               betrayed   a ruler who broke one out of ambition
+ *   preached  a living prophet whose faith won a people   united     a ruler whose crown took in another realm
+ *   founded   the ruler under whom a city was founded     lost       a ruler under whom provinces broke away or rose
+ *   fell      a ruler whose realm was conquered, broke apart or dissolved
+ *
+ * Causes such as "ambitious ruler" or "unloved ruler" also name the person (`personId`), so an event's
+ * chain of causes leads to people as well as to events.
+ *
+ * Credits are given as each event is recorded, from who is alive and in office at that moment. They use no
+ * randomness and change nothing the simulation reads, so the same seed gives exactly the same history as before.
+ * Each person also keeps counts of their deeds (`person.deeds`), which earn epithets at death ('the Builder').
+ */
+const { Chronicle } = __src_chronicle_js;
+const { byId, listNames } = __src_util_js;
+const { TECH } = __src_tech_js;
+
+/* ---------- crediting events as they are recorded ---------- */
+
+const SIMS = new WeakMap(); // chronicle → its sim, so the chronicle can credit events as they are recorded
+
+/** Called by createSim, step and loadSim: events recorded in this sim's chronicle are credited */
+function watch(sim) { SIMS.set(sim.chronicle, sim); }
+
+Chronicle.onRecord = (chronicle, e) => { const sim = SIMS.get(chronicle); if (sim) creditEvent(sim, e); };
+
+const rulerOf = (sim, id) => { const s = byId(sim, id); return s?.rulerId ? sim.individuals[s.rulerId - 1] : null; };
+const alive = p => p && p.died === null;
+
+/** An unloved ruler drags the people's mood down (individuals.js leadershipMood); name them as a cause of unrest */
+function unloved(p) {
+  if (!alive(p)) return null;
+  if (p.traits.cruelty > 0.7) return 'cruel_ruler';
+  if (p.traits.charisma < 0.3) return 'unloved_ruler';
+  return null;
+}
+
+/** Everyone an event involves: those in its story, then those who shaped it */
+const involved = e => [...new Set([...(e.people || []), ...(e.credits || []).map(c => c.id)])];
+
+function creditEvent(sim, e) {
+  const credits = [];
+  const give = (p, as) => {
+    if (!alive(p) || credits.some(c => c.id === p.id && c.as === as)) return;
+    credits.push({ id: p.id, as });
+  };
+  const d = e.data || {};
+  const [a, b] = e.actors;
+
+  // "Ambitious ruler": the ruler of the society that acted
+  for (const c of e.causes) if (c.key === 'ambitious_ruler' && c.personId == null) {
+    const r = rulerOf(sim, d.brokenBy ?? a);
+    if (r) c.personId = r.id;
+  }
+
+  switch (e.type) {
+    case 'war': {
+      for (const [side, ids] of Object.entries(d.leaders || {})) for (const id of ids) give(sim.individuals[id - 1], 'led');
+      give(rulerOf(sim, a), 'ordered');
+      give(rulerOf(sim, b), 'defended');
+      break;
+    }
+    case 'conquest': {
+      const war = e.causes.find(c => c.key === 'war');
+      for (const id of (war && sim.chronicle.get(war.eventId)?.data.leaders?.[a]) || []) give(sim.individuals[id - 1], 'conquered');
+      give(rulerOf(sim, a), 'conquered');
+      give(rulerOf(sim, b), 'fell');
+      break;
+    }
+    case 'sack': give(rulerOf(sim, a), 'sacked'); break;
+    case 'expansion': give(rulerOf(sim, a), 'expanded'); break;
+    case 'city_founded': give(rulerOf(sim, a), 'founded'); break;
+    case 'alliance': give(rulerOf(sim, a), 'allied'); give(rulerOf(sim, b), 'allied'); break;
+    case 'alliance_broken': if (d.brokenBy != null) give(rulerOf(sim, d.brokenBy), 'betrayed'); break;
+    case 'conversion': {
+      const f = sim.faiths[d.faithId - 1];
+      if (f) give(sim.individuals[f.founderId - 1], 'preached');
+      break;
+    }
+    case 'union': give(rulerOf(sim, a), 'united'); break;
+    case 'secession': case 'revolt': case 'collapse': case 'dissolution': {
+      const r = rulerOf(sim, a);
+      give(r, e.type === 'collapse' || e.type === 'dissolution' ? 'fell' : 'lost');
+      const why = unloved(r);
+      if (why && !e.causes.some(c => c.personId === r.id)) e.causes.push({ kind: 'condition', key: why, personId: r.id });
+      break;
+    }
+  }
+  if (credits.length) e.credits = credits;
+  countDeeds(sim, e);
+}
+
+/* ---------- counting deeds (for epithets, and quick summaries) ---------- */
+
+const add = (p, k, v = 1) => { if (p && v) { p.deeds ||= {}; p.deeds[k] = (p.deeds[k] || 0) + v; } };
+
+function countDeeds(sim, e) {
+  const P = id => (id ? sim.individuals[id - 1] : null);
+  const d = e.data || {};
+  const parts = new Map(); // person → parts in this event
+  for (const c of e.credits || []) parts.set(c.id, [...(parts.get(c.id) || []), c.as]);
+  const has = (id, as) => (parts.get(id) || []).includes(as);
+  switch (e.type) {
+    case 'war': {
+      const done = new Set();
+      for (const [id] of parts) {
+        if (done.has(id)) continue; done.add(id);
+        const p = P(id), side = p.societyId === e.actors[0] ? e.actors[0] : e.actors[1];
+        add(p, 'wars');
+        add(p, side === d.winner ? 'won' : 'lost');
+        if (side === e.actors[0]) add(p, 'begun');
+        const taken = d.cellsTaken || 0;
+        if (taken) add(p, side === d.winner ? 'gained' : 'ceded', taken);
+      }
+      break;
+    }
+    case 'conquest': for (const [id] of parts) add(P(id), has(id, 'fell') ? 'realmsLost' : 'conquests'); break;
+    case 'sack': for (const [id] of parts) add(P(id), 'sacks'); break;
+    case 'expansion': for (const [id] of parts) add(P(id), 'gained'); break;
+    case 'city_founded': for (const [id] of parts) add(P(id), 'cities'); break;
+    case 'alliance': for (const [id] of parts) add(P(id), 'alliances'); break;
+    case 'alliance_broken': for (const [id] of parts) add(P(id), 'betrayals'); break;
+    case 'conversion': for (const [id] of parts) add(P(id), 'converts'); break;
+    case 'union': for (const [id] of parts) add(P(id), 'unions'); break;
+    case 'secession': case 'revolt':
+      for (const [id] of parts) add(P(id), 'ceded', d.cells || 0);
+      if (e.people?.[0]) add(P(e.people[0]), 'freed');
+      break;
+    case 'collapse': for (const [id] of parts) add(P(id), 'collapses'); break;
+    case 'dissolution': for (const [id] of parts) add(P(id), 'realmsLost'); break;
+    case 'great_work': add(P(d.builder), 'works'); break;
+    case 'faith_founded': add(P(e.people[0]), 'faiths'); break;
+    case 'schism': add(P(e.people[0]), 'faiths'); add(P(e.people[0]), 'converts', (d.joined || []).length); break;
+    case 'discovery': add(P(d.inventor), 'discoveries'); break;
+    case 'dynasty_founded': add(P(e.people[0]), 'houses'); break;
+    case 'usurpation': add(P(d.general), 'seized'); break;
+    case 'succession_crisis': if (d.outcome === 'usurped') add(P(d.claimant), 'seized'); break;
+    case 'new_order': add(P(d.leader ?? e.people?.[0]), 'orders'); break;
+    case 'horde_rises': add(P(d.khan), 'hordes'); break;
+  }
+}
+
+/* ---------- a person's deeds, legacy and character ---------- */
+
+/**
+ * A person's deeds, from the chronicle: what they did and where, each with the events behind it.
+ * Pass `events` to look only at part of a life (a chapter of the history book).
+ * @returns {{kind:string, events:Object[], data?:any}[]}
+ */
+function deedsOf(sim, id, events = sim.chronicle.events) {
+  const out = new Map();
+  const put = (kind, e, data) => {
+    const k = out.get(kind) || out.set(kind, { kind, events: [], items: [] }).get(kind);
+    k.events.push(e);
+    if (data !== undefined && data !== null && !k.items.includes(data)) k.items.push(data);
+  };
+  const p = sim.individuals[id - 1];
+  for (const e of events) {
+    const parts = (e.credits || []).filter(c => c.id === id).map(c => c.as);
+    const first = e.people?.[0] === id;
+    const d = e.data || {};
+    switch (e.type) {
+      case 'faith_founded': if (first) put('faith', e, d.faithId); break;
+      case 'schism': if (first) put('faith', e, d.faithId); break;
+      case 'conversion': if (parts.includes('preached')) put('converted', e, e.actors[0]); break;
+      case 'discovery': if (d.inventor === id) put('invented', e, d.tag); break;
+      case 'dynasty_founded': if (first) put('house', e, d.house); break;
+      case 'usurpation': if (d.general === id) put('seized', e, e.actors[0]); break;
+      case 'succession_crisis': if (d.outcome === 'usurped' && d.claimant === id) put('seized', e, e.actors[0]); break;
+      case 'new_order': if ((d.leader ?? e.people?.[0]) === id) put('order', e, { soc: e.actors[0], to: d.to }); break;
+      case 'horde_rises': if (d.khan === id) put('horde', e, e.actors.slice(1)); break;
+      case 'secession': if (first) put('freed', e, e.actors[1]); else if (parts.includes('lost')) put('lostLand', e, d.cells); break;
+      case 'revolt': if (first) put('freed', e, e.actors[1]); else if (parts.includes('lost')) put('lostLand', e, d.cells); break;
+      case 'collapse': if (parts.includes('fell')) put('realmBroke', e, e.actors[0]); break;
+      case 'dissolution': if (parts.includes('fell')) put('realmFell', e, e.actors[0]); break;
+      case 'conquest':
+        if (parts.includes('conquered')) put('conquered', e, e.actors[1]);
+        else if (parts.includes('fell')) put('realmFell', e, e.actors[0]);
+        break;
+      case 'war': if (parts.length) {
+        const side = p.societyId === e.actors[0] ? e.actors[0] : e.actors[1];
+        put(side === d.winner ? 'warWon' : 'warLost', e, side === e.actors[0] ? e.actors[1] : e.actors[0]);
+      } break;
+      case 'sack': if (parts.includes('sacked')) put('sacked', e, d.city); break;
+      case 'great_work': if (d.builder === id) put('built', e, d.name); break;
+      case 'city_founded': if (parts.includes('founded')) put('city', e, d.city); break;
+      case 'expansion': if (parts.includes('expanded')) put('expanded', e); break;
+      case 'alliance': if (parts.includes('allied')) put('allied', e); break;
+      case 'alliance_broken': if (parts.includes('betrayed')) put('betrayed', e, e.actors.find(s => s !== p.societyId)); break;
+      case 'union': if (parts.includes('united')) put('united', e, e.actors[1]); break;
+      case 'martyrdom': if (first) put('martyr', e, e.actors[1]); break;
+    }
+  }
+  return [...out.values()];
+}
+
+const DEED_WEIGHT = {
+  faith: 10, converted: 3, invented: 6, house: 4, seized: 5, order: 6, horde: 8, freed: 6, lostLand: 1, realmFell: 6, realmBroke: 6,
+  conquered: 7, warWon: 1.5, warLost: 0.5, sacked: 3, built: 4, city: 2, expanded: 0.6, allied: 1, betrayed: 2, united: 6, martyr: 4,
+};
+
+/**
+ * Legacy: how much a person changed the world, from their deeds (in `events`, or their whole life).
+ * Infamy counts too: a ruler who lost a realm left a mark. A rough guide: 10+ is notable, 30+ is great, 60+ is world-changing.
+ */
+function legacyOf(sim, id, events) {
+  let v = 0;
+  for (const k of deedsOf(sim, id, events)) {
+    let w = DEED_WEIGHT[k.kind] || 0;
+    if (k.kind === 'invented') w += 6 * k.events.filter(e => e.data.firstInWorld || isFirstDiscovery(sim, e)).length / Math.max(1, k.events.length);
+    if (k.kind === 'lostLand') { v += Math.min(8, 0.25 * lostCells(k)); continue; } // losses mark a reign, but less than gains
+    v += w * k.events.length;
+  }
+  return Math.round(v * 10) / 10;
+}
+
+function isFirstDiscovery(sim, e) {
+  for (const x of sim.chronicle.events) {
+    if (x.id >= e.id) return true;
+    if (x.type === 'discovery' && x.data.tag === e.data.tag) return false;
+  }
+  return true;
+}
+
+const lostCells = k => k.events.reduce((a, e) => a + (e.data.cells || 1), 0);
+
+const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+const num = k => WORDS[k] ?? String(k);
+const times = k => (k === 1 ? 'once' : k === 2 ? 'twice' : `${num(k)} times`);
+const peoples = (ids, n, max = 3) => {
+  const names = [...new Set(ids)].map(id => `the ${n(id)}`);
+  return names.length > max ? `${listNames(names.slice(0, max))} and ${num(names.length - max)} more` : listNames(names);
+};
+
+/**
+ * A person's deeds as short phrases, greatest first ("conquered the Mago and the Rii", "won four of five wars").
+ * `n` names societies and `x` names faiths (x.f), as everywhere else.
+ */
+function deedPhrases(sim, id, n, x, events) {
+  const ds = deedsOf(sim, id, events);
+  const by = k => ds.find(d => d.kind === k);
+  const out = [];
+  const say = (k, text, weight) => { if (by(k)) out.push({ text: text(), weight: weight ?? (DEED_WEIGHT[k] || 0) * by(k).events.length }); };
+  const g = k => by(k) || { events: [], items: [] };
+  say('faith', () => `founded ${listNames(g('faith').items.map(f => x.f(f)))}`);
+  say('converted', () => `won ${peoples(g('converted').items, n)} to the faith`);
+  say('invented', () => `invented ${listNames(g('invented').items.map(t => TECH[t].name.toLowerCase()))}`);
+  say('horde', () => `united the tribes of the steppe into a horde`);
+  say('conquered', () => `conquered ${peoples(g('conquered').items, n)}`);
+  say('united', () => `united the crown of ${peoples(g('united').items, n)} with their own`);
+  say('freed', () => `led the ${listNames(g('freed').items.map(n))} to freedom`);
+  say('seized', () => `seized power`);
+  say('order', () => g('order').items.map(o => o.to === 'empire' ? `proclaimed the ${n(o.soc)} an empire` : `made the ${n(o.soc)} a${o.to === 'military' ? ' military state' : o.to === 'horde' ? ' horde' : ` ${o.to}`}`).join(', '));
+  say('house', () => `founded the ${g('house').items[0]}`);
+  say('built', () => `built ${listNames(g('built').items)}`);
+  say('sacked', () => `sacked ${listNames(g('sacked').items)}`);
+  say('city', () => `founded the ${g('city').items.length === 1 ? 'city' : 'cities'} of ${listNames(g('city').items)}`);
+  const won = g('warWon').events.length, lost = g('warLost').events.length, wars = won + lost;
+  if (wars >= 2 || (wars === 1 && won)) out.push({ text: wars === 1 ? `won a war against the ${n(g('warWon').items[0])}`
+    : won === wars ? (wars === 2 ? 'won both their wars' : `won all ${num(wars)} of their wars`) : won === 0 ? `lost all ${num(wars)} of their wars` : `won ${num(won)} of ${num(wars)} wars`,
+    weight: 1.5 * won + 0.5 * lost });
+  const ally = g('allied').events.length;
+  if (ally >= 2) out.push({ text: `swore ${num(ally)} alliances`, weight: ally });
+  say('betrayed', () => `broke faith with ${peoples(g('betrayed').items, n)}`);
+  const lostN = lostCells(g('lostLand'));
+  if (by('lostLand')) out.push({ text: `lost ${num(lostN)} ${lostN === 1 ? 'province' : 'provinces'} to rebels and breakaways`, weight: Math.min(8, 0.25 * lostN) - 20 }); // losses after gains
+  // setbacks come after achievements
+  say('realmBroke', () => `saw the realm of the ${listNames(g('realmBroke').items.map(n))} break apart`, -10);
+  say('realmFell', () => `saw the realm of the ${listNames(g('realmFell').items.map(n))} fall`, -10);
+  say('martyr', () => `died a martyr resisting the ${n(g('martyr').items[0])}`);
+  return out.filter(o => o.text).sort((a, b) => b.weight - a.weight).map(o => o.text);
+}
+
+/**
+ * What kind of ruler (or prophet, general…) a person was, in a few words, from their whole life:
+ * 'a conqueror', 'a builder', 'a peacemaker', 'a ruler under whom the realm broke apart'. Null if nothing stands out.
+ */
+function characterOf(sim, id) {
+  const p = sim.individuals[id - 1];
+  const D = p.deeds || {};
+  const reign = (p.died ?? sim.year) - p.roleSince;
+  if (p.role === 'prophet') return (D.converts || 0) >= 3 ? 'a prophet whose faith spread far' : (D.faiths ? 'a prophet' : null);
+  if (p.role === 'inventor') return D.discoveries >= 2 ? 'a great inventor' : null;
+  if (D.hordes) return 'a great khan';
+  if ((D.realmsLost || 0) && !(D.conquests || 0)) return 'the last of their realm';
+  if (D.collapses) return 'a ruler under whom the realm broke apart';
+  if ((D.conquests || 0) >= 2 || (D.gained || 0) >= 10 || ((D.conquests || 0) && (D.won || 0) >= 3)) return 'a conqueror';
+  if ((D.ceded || 0) >= 6) return p.role === 'ruler' ? 'a ruler under whom the realm broke apart' : 'a commander of lost causes';
+  if ((D.works || 0) + (D.cities || 0) >= 2) return 'a builder';
+  if ((D.wars || 0) >= 4) return (D.won || 0) >= (D.wars || 0) * 0.6 ? 'a warrior' : 'an unlucky warrior';
+  if ((D.unions || 0)) return 'a uniter of crowns';
+  if ((D.alliances || 0) >= 2 && !(D.begun || 0) && reign >= 15) return 'a peacemaker';
+  if ((D.converts || 0) >= 3) return 'a spreader of the faith';
+  if (p.role === 'ruler' && reign >= 30 && !(D.wars || 0)) return 'a ruler of a long peace';
+  return null;
+}
+
+/** An epithet earned by deeds (individuals.js gives one at death; character is the fallback there) */
+function deedEpithet(p, reign) {
+  const D = p.deeds || {};
+  if ((D.conquests || 0) >= 2) return 'the Conqueror';
+  if ((D.won || 0) >= 3 && (D.won || 0) >= 2 * (D.lost || 0)) return 'the Victorious';
+  if ((D.works || 0) >= 2) return 'the Builder';
+  if ((D.unions || 0) >= 1 && (D.wars || 0) <= 1) return 'the Uniter';
+  if (p.role === 'ruler' && (D.collapses || (D.ceded || 0) >= 15)) return 'the Unlucky'; // the realm broke apart under them
+  if ((D.betrayals || 0) >= 1) return 'the Faithless';
+  if ((D.alliances || 0) >= 3 && !(D.begun || 0) && reign >= 15) return 'the Peacemaker';
+  return null;
+}
+
+return { watch, involved, creditEvent, deedsOf, legacyOf, deedPhrases, characterOf, deedEpithet };
+})();
+
 // ---- src/individuals.js
 const __src_individuals_js = (() => {
 /**
@@ -1591,6 +1927,7 @@ const { byId, clamp01, randInt } = __src_util_js;
 const { makeName, totalPopulation } = __src_society_js;
 const { neighborSocieties, recentTroubles } = __src_relations_js;
 const { ORDERS, newOrder, adjustLegitimacy, rulerTitle } = __src_orderTypes_js;
+const { deedEpithet } = __src_deeds_js;
 
 /**
  * @typedef {Object} Individual
@@ -1606,7 +1943,8 @@ const { ORDERS, newOrder, adjustLegitimacy, rulerTitle } = __src_orderTypes_js;
  * @property {string|null} death    'natural' | 'battle' | 'martyred' | 'deposed' | 'fell_with_people'
  * @property {{ambition:number, zeal:number, curiosity:number, cruelty:number, charisma:number}} traits  0–1
  * @property {number|null} dynastyId
- * @property {{wars:number, won:number, conquests:number, discoveries:number}} tally
+ * @property {{wars:number, won:number, conquests:number, discoveries:number}} tally  wars led (as general, or as an ambitious ruler)
+ * @property {Object<string, number>} [deeds]  counts of everything they did or shaped (deeds.js)
  */
 
 /**
@@ -1670,7 +2008,8 @@ function epithetFor(sim, ind) {
   if (!['ruler', 'general'].includes(ind.role)) return null;
   const reign = sim.year - ind.roleSince;
   if (ind.tally.conquests >= 2) return 'the Conqueror';
-  if (ind.tally.won >= 3) return 'the Victorious';
+  const earned = deedEpithet(ind, reign);
+  if (earned) return earned;
   if (ind.role === 'ruler' && reign <= 2) return 'the Brief';
   if (ind.role === 'ruler' && reign >= 40) return 'the Old';
   const t = ind.traits;
@@ -2179,12 +2518,12 @@ function findThreats(sim) {
   return threats;
 }
 
-function endAlliance(sim, al, reason, causes = []) {
+function endAlliance(sim, al, reason, causes = [], brokenBy = null) {
   al.ended = sim.year;
   const a = byId(sim, al.a), b = byId(sim, al.b);
   if (a.extinct || b.extinct) return; // nothing to tell: one side is gone
   sim.chronicle.record({ year: sim.year, type: 'alliance_broken', actors: [al.a, al.b], causes,
-    data: { reason, years: sim.year - al.since, allianceId: al.id } });
+    data: { reason, years: sim.year - al.since, allianceId: al.id, ...(brokenBy !== null ? { brokenBy } : {}) } });
 }
 
 function diplomacyPhase(sim) {
@@ -2217,7 +2556,7 @@ function diplomacyPhase(sim) {
       const ruler = currentRuler(sim, x);
       if (ruler && ruler.traits.ambition > 0.8 && militaryStrength(x) > 2 * militaryStrength(y) && rng() < 0.01) {
         addGrievance(rel, y.id, 0.2);
-        endAlliance(sim, al, 'ambition', [{ kind: 'condition', key: 'ambitious_ruler' }]);
+        endAlliance(sim, al, 'ambition', [{ kind: 'condition', key: 'ambitious_ruler' }], x.id);
         al.brokenBy = x.id;
         break;
       }
@@ -3510,6 +3849,7 @@ const __src_history_js = (() => {
 const { NARRATE } = __src_narrate_js;
 const { TECH } = __src_tech_js;
 const { listNames } = __src_util_js;
+const { deedPhrases, involved, legacyOf } = __src_deeds_js;
 const { annotateImportance } = __src_importance_js;
 const { chronicleOf, concerns, keeperAt, nameOther, voiceOf } = __src_perspective_js;
 
@@ -3911,59 +4251,26 @@ function keyEvents(sim, ch, evs, main, n, x, max = 8, anchors = new Set()) {
   return picked.sort((a, b) => a.id - b.id).map(e => ({ event: e, text: NARRATE[e.type](e, n, x) }));
 }
 
+/**
+ * The figures of an age: the people who changed it most (their legacy within the age, deeds.js), plus a little
+ * for appearing in its great events. Each comes with what they did in that age, greatest deeds first.
+ */
 function figures(sim, evs, n, x, max = 3, only = null) {
-  const score = new Map(), deeds = new Map(), led = new Map();
-  const bump = (id, v) => score.set(id, (score.get(id) || 0) + v);
-  const deed = (id, d) => { if (!deeds.has(id)) deeds.set(id, []); if (!deeds.get(id).includes(d)) deeds.get(id).push(d); };
+  const score = new Map();
   for (const e of evs) {
-    const w = e.importance ** 2;
-    for (const id of e.people) bump(id, w);
-    if (e.type === 'war') for (const [side, ids] of Object.entries(e.data.leaders || {})) for (const id of ids) {
-      bump(id, w * 0.6);
-      const l = led.get(id) || { wars: 0, won: 0 };
-      l.wars++; if (e.data.winner === +side) l.won++;
-      led.set(id, l);
-    }
-    const p = e.people[0];
-    switch (e.type) {
-      case 'faith_founded': deed(p, `founded ${x.f(e.data.faithId)}`); break;
-      case 'discovery': if (e.data.inventor) { deed(e.data.inventor, `invented ${TECH[e.data.tag].name.toLowerCase()}`); bump(e.data.inventor, w); } break;
-      case 'dynasty_founded': deed(p, `founded the ${e.data.house}`); break;
-      case 'succession_crisis': if (e.data.outcome === 'usurped') deed(e.data.claimant, 'seized the throne'); break;
-      case 'usurpation': deed(e.data.general, `seized power over the ${n(e.actors[0])}`); break;
-      case 'new_order': deed(e.data.leader, e.data.to === 'empire' ? `proclaimed the ${n(e.actors[0])} an empire`
-                                          : `made the ${n(e.actors[0])} a${e.data.to === 'military' ? ' military state' : ` ${e.data.to}`}`); break;
-      case 'secession': if (p) deed(p, `led the ${n(e.actors[1])} to independence`); break;
-      case 'revolt': if (p) deed(p, `led the ${e.data.people} to freedom`); break;
-      case 'martyrdom': deed(p, `died a martyr resisting the ${n(e.actors[1])}`); break;
-      case 'conquest': { const c = conquerorOf(sim, e); if (c) { deed(c, `conquered the ${n(e.actors[1])}`); bump(c, w); } break; }
-      case 'horde_rises': deed(e.data.khan, `united the ${listNames(e.actors.slice(1).map(n))} into a horde`); break;
-      case 'schism': deed(p, `founded ${x.f(e.data.faithId)}`); break;
-      case 'great_work': if (e.data.builder) { deed(e.data.builder, `built ${e.data.name}`); bump(e.data.builder, w); } break;
-    }
+    for (const id of involved(e)) score.set(id, score.get(id) || 0);
+    for (const id of e.people) score.set(id, score.get(id) + 0.5 * e.importance ** 2);
   }
-  for (const [id, d] of deeds) bump(id, d.length * 3);
-  return [...score.entries()].filter(([id]) => !only || only.has(sim.individuals[id - 1].societyId)).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, max).map(([id]) => {
-    const ind = sim.individuals[id - 1];
-    const l = led.get(id);
-    const list = [...(deeds.get(id) || [])];
-    if (l && l.wars >= 2) list.push(`led ${count(l.wars, 'war')}${l.won ? ` and won ${l.won === l.wars ? (l.wars === 2 ? 'both' : 'them all') : WORDS[l.won] ?? l.won}` : ''}`);
-    const role = { chief: 'chief', ruler: 'ruler', prophet: 'prophet', inventor: 'inventor', general: 'general', martyr: 'martyr',
-                   trendsetter: 'tastemaker', rebel: 'rebel', statesman: 'statesman' }[ind.role] || ind.role;
-    const life = ind.died !== null ? `${Math.max(0, ind.born)}–${ind.died}` : `born ${Math.max(0, ind.born)}`;
-    return { id, text: `${x.p(id)}, ${role} of the ${n(ind.societyId)} (${life})` + (list.length ? `: ${listNames(mergeDeeds(list).slice(0, 3))}.` : '.') };
-  });
-}
-
-/** "invented Agriculture" + "invented Irrigation" → "invented Agriculture and Irrigation" */
-function mergeDeeds(list) {
-  const out = [];
-  for (const d of list) {
-    const [verb, ...rest] = d.split(' ');
-    const same = out.find(o => o.verb === verb && ['invented', 'conquered', 'founded', 'built'].includes(verb));
-    if (same) same.objs.push(rest.join(' ')); else out.push({ verb, objs: [rest.join(' ')] });
-  }
-  return out.map(o => `${o.verb} ${listNames(o.objs)}`);
+  for (const id of score.keys()) score.set(id, score.get(id) + legacyOf(sim, id, evs));
+  return [...score.entries()].filter(([id]) => !only || only.has(sim.individuals[id - 1].societyId))
+    .sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, max).map(([id]) => {
+      const ind = sim.individuals[id - 1];
+      const list = deedPhrases(sim, id, n, x, evs);
+      const role = { chief: 'chief', ruler: 'ruler', prophet: 'prophet', inventor: 'inventor', general: 'general', martyr: 'martyr',
+                     trendsetter: 'tastemaker', rebel: 'rebel', statesman: 'statesman' }[ind.role] || ind.role;
+      const life = ind.died !== null ? `${Math.max(0, ind.born)}–${ind.died}` : `born ${Math.max(0, ind.born)}`;
+      return { id, text: `${x.p(id)}, ${role} of the ${n(ind.societyId)} (${life})` + (list.length ? `: ${listNames(list.slice(0, 3))}.` : '.') };
+    });
 }
 
 /* ---------- the book ---------- */
@@ -5072,6 +5379,7 @@ const __src_save_js = (() => {
  */
 const { Chronicle } = __src_chronicle_js;
 const { mulberry32 } = __src_config_js;
+const { watch } = __src_deeds_js;
 
 const SAVE_VERSION = 1;
 
@@ -5098,6 +5406,7 @@ function loadSim(data) {
   const sim = { ...s, rng: mulberry32(data.rng) };
   sim.chronicle = Object.assign(new Chronicle(), s.chronicle);
   sim.living = s.living.map(id => sim.individuals[id - 1]); // the same people, not copies
+  watch(sim);
   return sim;
 }
 
@@ -5402,6 +5711,7 @@ const { BIOMES, createWorld, dist } = __src_world_js;
 const { TECH } = __src_tech_js;
 const { canDiscover, cellCapacity, createSociety, demographyYear, rangeCapacity, recoverLand, setNomadRange, territoryCells, totalPopulation, updateCapacity, updateLand, updateStores } = __src_society_js;
 const { Chronicle } = __src_chronicle_js;
+const { watch } = __src_deeds_js;
 const { checkExtinction, isAncestorOrSelf } = __src_relations_js;
 const { tryExpand, trySplit } = __src_growth_js;
 const { rollDisasters } = __src_disasters_js;
@@ -5411,6 +5721,7 @@ const { createIndividual, individualsPhase, leadershipMood, livingWith } = __src
 
 function step(sim, years) {
   const { world, chronicle, rng } = sim;
+  watch(sim); // credit people in the events this sim records (deeds.js)
   for (let y = 0; y < years; y++) {
     sim.year++;
     recoverLand(world);
@@ -5640,6 +5951,7 @@ function createSim(seed, { width = 48, height = 30, world: worldOptions = {} } =
   setNomadRange(s, world);
   const sim = { seed, options: { width, height, world: worldOptions }, year: 0, world, societies: [s], relations: {}, chronicle: new Chronicle(), nextSocietyId: 2, rng,
                 individuals: [], living: [], dynasties: [], faiths: [], census: [], cities: [] };
+  watch(sim);
   takeCensus(sim);
   sim.chronicle.record({ year: 0, type: 'founding', actors: [s.id], cells: [start.id],
     data: { population: Math.round(totalPopulation(s)) } });
@@ -5676,6 +5988,10 @@ const { historyToMarkdown } = __src_history_js;
 const { citiesAt } = __src_cities_js;
 const { saveSim } = __src_save_js;
 const { loadSim } = __src_save_js;
+const { involved } = __src_deeds_js;
+const { deedPhrases } = __src_deeds_js;
+const { legacyOf } = __src_deeds_js;
+const { characterOf } = __src_deeds_js;
 
 /* ---------- constants ---------- */
 
@@ -5746,6 +6062,14 @@ const pct = (y, from, to) => `${(100 * (y - from)) / Math.max(1, to - from)}%`;
 const narrate = e => (NARRATE[e.type] ? NARRATE[e.type](e, linkSoc, X) : e.type);
 const linkEv = (e, text) => `<a class="ev" data-ev="${e.id}">${text}</a>`;
 const causeText = c => esc(c.key.replace(/_/g, ' '));
+/** A cause chip; a cause with a person behind it ('ambitious ruler') names them */
+const causeChip = c => `<span class="chip">${causeText(c)}${c.personId ? `: ${linkPer(c.personId)}` : ''}</span>`;
+/** How a person shaped an event (deeds.js credits) */
+const PART = { ordered: 'ordered it', defended: 'ruled the defenders', led: 'led an army', conquered: 'the conqueror', fell: 'ruled the fallen realm',
+  sacked: 'ordered the sack', expanded: 'ruled', founded: 'ruled', allied: 'swore it', betrayed: 'broke it', preached: 'their faith',
+  united: 'took the crown', lost: 'ruled the losing side' };
+/** Legacy in words (deeds.js legacyOf) */
+const legacyWord = v => (v >= 60 ? 'world-changing' : v >= 30 ? 'great' : v >= 10 ? 'notable' : v >= 3 ? 'modest' : 'slight');
 
 /* ---------- running the simulation ---------- */
 
@@ -6392,10 +6716,15 @@ function showDetailsHint() {
   $('#details').innerHTML = '<p class="hint">Click a society on the map, or any name or event in the chronicle.</p>';
 }
 
-function eventList(events, max = 25) {
+function eventList(events, max = 25, personId = null) {
   if (!events.length) return '<p class="hint">None.</p>';
+  const part = e => {
+    if (personId === null || e.people.includes(personId)) return '';
+    const as = (e.credits || []).filter(c => c.id === personId).map(c => PART[c.as] || c.as);
+    return as.length ? ` <span class="part">${esc(as.join(', '))}</span>` : '';
+  };
   return `<ul class="events">${events.slice(0, max).map(e =>
-    `<li data-ev="${e.id}"><span class="yr">${e.year}</span>${narrate(e)}</li>`).join('')}</ul>`;
+    `<li data-ev="${e.id}"><span class="yr">${e.year}</span>${narrate(e)}${part(e)}</li>`).join('')}</ul>`;
 }
 
 /**
@@ -6490,7 +6819,7 @@ function showDynasty(id) {
   const reigns = reignsOf(d), from = d.founded, to = d.ended ?? sim.year;
   const founder = personById(sim, d.founderId);
   const events = sim.chronicle.events.filter(e => e.year >= from && e.year <= to && e.importance >= 2 &&
-    (e.people.some(pid => d.rulers.includes(pid)) || e.data?.house === d.name));
+    (involved(e).some(pid => d.rulers.includes(pid)) || e.data?.house === d.name));
   $('#details').innerHTML = `
     <h2>${esc(d.name)}</h2>
     <p class="sub">Rulers of the ${linkSoc(d.societyId)} · ${from}–${d.ended ?? 'today'} (${to - from} years) · founded by ${linkPer(founder.id)}</p>
@@ -6595,7 +6924,7 @@ function showSociety(id) {
     .map(([t, k]) => `<span class="chip" title="${esc(TECH[t].about)} (${k.source} ${k.acquired})">${esc(TECH[t].name)}</span>`).join('');
   const traits = Object.entries(s.traits).map(([k, v]) =>
     `<span>${k}</span><span class="bar"><i style="width:${Math.round(v * 100)}%"></i></span>`).join('');
-  const people = sim.individuals.filter(p => p.societyId === id && p.role !== 'martyr' && (p.tally.won || p.tally.discoveries ||
+  const people = sim.individuals.filter(p => p.societyId === id && p.role !== 'martyr' && (p.tally.won || p.tally.discoveries || legacyOf(sim, p.id) >= 10 ||
     ['prophet', 'trendsetter', 'rebel', 'chief', 'statesman'].includes(p.role) || (p.role === 'ruler' && (p.died ?? sim.year) - p.roleSince >= 5)))
     .sort((a, b) => a.born - b.born);
   const events = sim.chronicle.events.filter(e => e.actors.includes(id) && e.importance >= 2);
@@ -6620,26 +6949,41 @@ function showPerson(id) {
   const p = personById(sim, id);
   if (!p) return;
   const dyn = p.dynastyId ? sim.dynasties[p.dynastyId - 1] : null;
-  const events = sim.chronicle.events.filter(e => e.people.includes(id));
+  const events = sim.chronicle.events.filter(e => involved(e).includes(id));
+  const deeds = deedPhrases(sim, id, linkSoc, X);
+  const legacy = legacyOf(sim, id);
+  const character = characterOf(sim, id);
   const traits = Object.entries(p.traits).map(([k, v]) =>
     `<span>${k}</span><span class="bar"><i style="width:${Math.round(v * 100)}%"></i></span>`).join('');
   const deaths = { natural: 'of natural causes', battle: 'in battle', martyred: 'as a martyr', deposed: 'deposed',
                    fell_with_people: 'with their people' };
-  const t = p.tally;
   $('#details').innerHTML = `
     <h2>${esc(fullName(p))}</h2>
     <p class="sub">${ROLE_LABELS[p.role]} of ${linkSoc(p.societyId)} · born ${p.born}` +
     `${p.died !== null ? `, died ${p.died} ${deaths[p.death] || ''} (aged ${p.died - p.born})` : ' · still alive'}</p>
+    ${character ? `<p class="character">${esc(character[0].toUpperCase() + character.slice(1))}.</p>` : ''}
     <dl>
+      <dt>Legacy</dt><dd>${legacyWord(legacy)} <span class="note">(${legacy})</span></dd>
       ${p.role === 'ruler' ? `<dt>Reign</dt><dd>${p.roleSince}–${p.died ?? 'today'}</dd>` : ''}
       ${dyn ? `<dt>Dynasty</dt><dd>${linkDyn(dyn.id)} (${dyn.founded}–${dyn.ended ?? 'today'}, ${dyn.rulers.length} rulers)</dd>` : ''}
-      ${t.wars ? `<dt>Wars</dt><dd>${t.wars} fought, ${t.won} won${t.conquests ? `, ${t.conquests} conquests` : ''}</dd>` : ''}
-      ${t.discoveries ? `<dt>Discoveries</dt><dd>${t.discoveries}</dd>` : ''}
     </dl>
+    <h3>Deeds</h3>${deeds.length ? `<ul class="deeds">${deeds.map(d => `<li>${d[0].toUpperCase() + d.slice(1)}</li>`).join('')}</ul>` : '<p class="hint">Nothing that changed history.</p>'}
     <h3>Life <span class="note">dots are events; click one</span></h3>${personTimeline(p, events)}
     <h3>Character</h3><div class="bars">${traits}</div>
-    <h3>Appears in</h3>${eventList(events, 40)}`;
+    <h3>Appears in <span class="note">and how they shaped it</span></h3>${eventList(events, 60, id)}`;
   showTab('details');
+}
+
+/** Who took part in an event, and who shaped it (deeds.js) */
+function peopleOf(e) {
+  const ids = involved(e);
+  if (!ids.length) return '';
+  const rows = ids.map(id => {
+    const as = (e.credits || []).filter(c => c.id === id).map(c => PART[c.as] || c.as);
+    const lead = e.people[0] === id && !as.length ? 'led it' : e.people.includes(id) && !as.length ? 'took part' : as.join(', ');
+    return `<li>${linkPer(id)} <span class="part">${esc(lead)}</span></li>`;
+  });
+  return `<h3>People</h3><ul class="people-of">${rows.join('')}</ul>`;
 }
 
 /** Each society involved tells the event its own way, or leaves it out */
@@ -6657,7 +7001,7 @@ function showEvent(id) {
   if (!e) return;
   state.focusEvent = e;
   // Why: conditions at the time, then the chain of earlier events, walked back in time
-  const conds = ev => ev.causes.filter(c => c.kind === 'condition').map(c => `<span class="chip">${causeText(c)}</span>`).join(' ');
+  const conds = ev => ev.causes.filter(c => c.kind === 'condition').map(causeChip).join(' ');
   const linked = ev => ev.causes.filter(c => c.kind === 'event').map(c => sim.chronicle.get(c.eventId));
   const tree = ev => `<li><span class="yr">${ev.year}</span>${linkEv(ev, narrate(ev))} ${conds(ev)}` +
     (linked(ev).length ? `<ul class="tree">${linked(ev).map(tree).join('')}</ul>` : '') + '</li>';
@@ -6668,6 +7012,7 @@ function showEvent(id) {
     <h3>Why it happened</h3>
     ${e.causes.length ? `<div class="chips">${conds(e)}</div>` +
       (linked(e).length ? `<ul class="tree">${linked(e).map(tree).join('')}</ul>` : '') : '<p class="hint">No recorded causes.</p>'}
+    ${peopleOf(e)}
     <h3>How each side tells it</h3>${accountsHtml(e)}
     <h3>What it led to</h3>${eventList(led)}`;
   showTab('details');

@@ -12,13 +12,15 @@
  *  - the history book: chapters cover the whole run without gaps, every chapter has a title and summary,
  *    no text says undefined or NaN, and the same world always gets the same book; the same for the book
  *    as every other society tells it (now, and as told in an earlier year)
+ *  - deeds: credits and causes name real people who were alive at the time; every person's deeds, character and
+ *    legacy can be written without broken text; credits and epithets come out the same after a save and load
  *  - save and load: a world saved halfway, loaded and run on, has exactly the history of one run straight
  *    through, including after a save made from an annotated world, and a save survives a second round trip
  * Balance (how history feels) is checked separately by tools/balance.js.
  */
 import {
   createSim, step, NARRATE, annotateImportance, chronicleOf, accountsOf, fullName, personById, totalPopulation,
-  writeHistory, writeHistoryAs, historyToMarkdown, serializeSim, loadSim,
+  writeHistory, writeHistoryAs, historyToMarkdown, serializeSim, loadSim, deedPhrases, legacyOf, characterOf,
 } from '../index.js';
 
 const SEEDS = [1, 2, 3, 7, 42];
@@ -32,7 +34,8 @@ const NOT_HISTORY = (k, v) => (k === 'firstInWorld' ? undefined : v);
 function fingerprint(sim) {
   let h = 2166136261;
   const add = s => { for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); };
-  for (const e of sim.chronicle.events) add(`${e.year}|${e.type}|${e.actors.join(',')}|${JSON.stringify(e.data, NOT_HISTORY)}`);
+  for (const e of sim.chronicle.events) add(`${e.year}|${e.type}|${e.actors.join(',')}|${JSON.stringify(e.data, NOT_HISTORY)}|${JSON.stringify(e.credits || [])}|${e.causes.map(c => c.personId ?? '').join()}`);
+  for (const p of sim.individuals) add(`${p.epithet}`);
   add(String(sim.rng.state()));
   for (const s of sim.societies) add(`${s.id}:${Math.round(totalPopulation(s))}:${s.territory.length}`);
   return (h >>> 0).toString(16);
@@ -92,6 +95,22 @@ function chronicleChecks(sim, seed) {
   }
 }
 
+function deedChecks(sim, seed) {
+  const n = id => sim.societies.find(s => s.id === id)?.name ?? (fail(seed, `deeds name unknown society ${id}`), '?');
+  const x = { f: id => sim.faiths[id - 1]?.name ?? (fail(seed, `deeds name unknown faith ${id}`), '?') };
+  for (const e of sim.chronicle.events) {
+    for (const c of [...(e.credits || []), ...e.causes.filter(c => c.personId).map(c => ({ id: c.personId, as: c.key }))]) {
+      const p = sim.individuals[c.id - 1];
+      check(p && p.born <= e.year && (p.died === null || p.died >= e.year), seed, () => `${e.type} #${e.id} credits ${c.id} (${c.as}), not alive in ${e.year}`);
+    }
+  }
+  for (const p of sim.individuals) {
+    const text = [...deedPhrases(sim, p.id, n, x), characterOf(sim, p.id) ?? ''].join('; ');
+    check(!/undefined|NaN|null|\[object/.test(text), seed, () => `deeds of ${p.name}: ${text}`);
+    check(Number.isFinite(legacyOf(sim, p.id)), seed, () => `legacy of ${p.name}`);
+  }
+}
+
 function bookChecks(sim, seed) {
   const n = id => sim.societies.find(s => s.id === id)?.name ?? (fail(seed, `book names unknown society ${id}`), '?');
   const x = { p: id => fullName(personById(sim, id)), f: id => sim.faiths[id - 1].name, e: id => sim.epidemics[id - 1].name };
@@ -143,6 +162,7 @@ for (const seed of SEEDS) {
   step(loaded, YEARS / 2);
   check(print === fingerprint(loaded), seed, () => 'a world saved halfway and loaded goes on differently from one run straight through');
   chronicleChecks(sim, seed);
+  deedChecks(sim, seed);
   bookChecks(sim, seed);
   console.log(`  seed ${seed}: ${sim.chronicle.events.length} events, ${sim.societies.length} societies`);
 }

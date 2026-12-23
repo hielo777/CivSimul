@@ -15,6 +15,7 @@
  */
 import { Chronicle } from './chronicle.js';
 import { mulberry32 } from './config.js';
+import { watch } from './deeds.js';
 
 export const SAVE_VERSION = 1;
 
@@ -41,5 +42,6 @@ export function loadSim(data) {
   const sim = { ...s, rng: mulberry32(data.rng) };
   sim.chronicle = Object.assign(new Chronicle(), s.chronicle);
   sim.living = s.living.map(id => sim.individuals[id - 1]); // the same people, not copies
+  watch(sim);
   return sim;
 }
