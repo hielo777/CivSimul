@@ -1,7 +1,8 @@
 <a id="readme-top"></a>
 
 ![Status](https://img.shields.io/badge/status-under--development-yellow)
-[![Play in Browser](https://img.shields.io/badge/Play--Now-Browser-green?logo=google-chrome&logoColor=white)](https://hielo777.github.io/CivSimul/)![GitHub last commit](https://img.shields.io/github/last-commit/hielo777/CivSimul)
+[![Play in Browser](https://img.shields.io/badge/Play--Now-Browser-green?logo=google-chrome&logoColor=white)](https://hielo777.github.io/CivSimul/)
+![GitHub last commit](https://img.shields.io/github/last-commit/hielo777/CivSimul)
 
 # 🔱 Civ Simul
 
