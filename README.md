@@ -366,3 +366,5 @@ What a save does *not* do yet: keep step with changes to the simulation's rules.
 5. Contact and war between neighbours, and across the sea for peoples with fleets. Wars start from grudges, land hunger (a land past full), lost lands, ambition, martial culture, faith and heresy, plunder (horse peoples raiding the settled), held back by kinship, trust, war weariness and a 10–25-year truce after each war.
 6. Cities: new owners, sacks, ruins, new cities and great works.
 7. Relations fade: kinship over generations, grudges over decades. Every 10 years, a census for the history book.
+
+<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
