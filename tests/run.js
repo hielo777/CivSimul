@@ -12,6 +12,7 @@
  *  - the history book: chapters cover the whole run without gaps, every chapter has a title and summary,
  *    no text says undefined or NaN, and the same world always gets the same book; the same for the book
  *    as every other society tells it (now, and as told in an earlier year)
+ *  - personal lives: glamour, inspiration and festivity stay within their bounds
  *  - deeds: credits and causes name real people who were alive at the time; every person's deeds, character and
  *    legacy can be written without broken text; credits and epithets come out the same after a save and load
  *  - save and load: a world saved halfway, loaded and run on, has exactly the history of one run straight
@@ -23,7 +24,7 @@ import {
   writeHistory, writeHistoryAs, historyToMarkdown, serializeSim, loadSim, deedPhrases, legacyOf, characterOf,
 } from '../index.js';
 
-const SEEDS = [1, 2, 3, 7, 42];
+const SEEDS = [1, 2, 3, 7, 11, 42, 99];
 const YEARS = 600;
 let failures = 0, checks = 0;
 const fail = (seed, msg) => { failures++; if (failures <= 30) console.log(`  ✗ seed ${seed}: ${msg}`); };
@@ -58,6 +59,9 @@ function invariants(sim, seed) {
     }
     check(s.stats.stores >= -1e-6, seed, () => `${where}: negative stores ${s.stats.stores}`);
     check(s.happiness >= 0 && s.happiness <= 1, seed, () => `${where}: happiness ${s.happiness}`);
+    const st = s.stats; // court life (lives.js) stays in its bounds
+    check(Math.abs(st.glamour || 0) <= 0.15 + 1e-9 && (st.inspiration || 0) >= 0 && (st.inspiration || 0) <= 0.6 + 1e-9 &&
+          (st.festivity || 0) >= 0 && (st.festivity || 0) <= 1, seed, () => `${where}: court life out of bounds ${st.glamour} ${st.inspiration} ${st.festivity}`);
   }
   // Cities stand on land held by their owner; a horde has a khan
   for (const c of sim.cities || []) {

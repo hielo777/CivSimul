@@ -384,6 +384,23 @@ function threads(sim, ch, evs, n, x, stats) {
       (lost.length ? `; ${listNames(lost.map(w => w.name))} ${lost.length === 1 ? 'was' : 'were'} lost.` : '.'), [sack.actors[0], sack.actors[1]], sack);
   }
 
+  // A golden age: one court whose great set the age alight; or one sunk in scandal (lives.js)
+  const lives = of('personal');
+  const court = good => byActor(lives.filter(e => e.data.good === good)).sort((a, b) => b[1].length - a[1].length || a[0] - b[0])[0];
+  const golden = court(true);
+  if (golden && golden[1].length >= 4) {
+    const [id, es] = golden;
+    const told = [...es].sort((a, b) => b.importance - a.importance || a.id - b.id).slice(0, 3).sort((a, b) => a.id - b.id);
+    add('golden', 2 + es.length * 0.7, `The Golden Age of the ${n(id)}`,
+      `The court of the ${n(id)} was the wonder of the age: ${listNames(told.map(e => NARRATE.personal(e, n, x).replace(/[.;].*$/, '').replace(` of the ${n(id)}`, '')))}.`, [id], told[0]);
+  }
+  const shamed = court(false);
+  if (shamed && shamed[1].length >= 3) {
+    const [id, es] = shamed;
+    add('scandal', 1.5 + es.length * 0.6, `The Scandals of the ${n(id)}`,
+      `Scandal dogged the great of the ${n(id)}: ${listNames([...new Set(es.map(e => x.p(e.people[0])))].slice(0, 3))} ${es.length === 1 ? 'was' : 'were'} disgraced ${times(es.length)} over.`.replace(' over.', '.'), [id], es[0]);
+  }
+
   // A turning point that names the chapter, even when nothing above fits it
   if (ch.opening?.key === 'hegemon' && !rise) {
     const { id, prev } = ch.opening.data;
@@ -503,7 +520,7 @@ export function writeHistory(sim, n, x) {
 
 /* ---------- the book as one society tells it ---------- */
 
-const SILENCE = { war: ['defeat', 'defeats'], sack: ['sacked city', 'sacked cities'], horde_breaks: ['broken horde', 'broken hordes'], famine: ['famine', 'famines'], secession: ['lost province', 'lost provinces'],
+const SILENCE = { personal: ['court scandal', 'court scandals'], war: ['defeat', 'defeats'], sack: ['sacked city', 'sacked cities'], horde_breaks: ['broken horde', 'broken hordes'], famine: ['famine', 'famines'], secession: ['lost province', 'lost provinces'],
   revolt: ['rising of subjects', 'risings of subjects'], knowledge_lost: ['forgotten skill', 'forgotten skills'],
   refuge: ['flight from home', 'flights from home'] };
 const ORDER_GLORY = { empire: 'The Founding of the Empire', republic: 'The Freedom of the People', theocracy: 'The Holy Rule',
@@ -785,6 +802,14 @@ function tellerThreads(sim, v, ch, evs, tl, n, N, x, written) {
     else if (us(e, e.actors[1])) add('sack', 5 + e.data.destroyed.length, `The Fall of ${e.data.city}`,
       `The ${N(e.actors[0])} fell upon ${e.data.city} and put it to the sack` +
       (e.data.destroyed.length ? `; ${listNames(e.data.destroyed.map(w => w.name))} ${e.data.destroyed.length === 1 ? 'was' : 'were'} lost.` : '.'), e);
+  }
+
+  // Our own golden age (our scandals were slanders, and go untold)
+  const ourLives = tl.filter(e => e.type === 'personal' && e.data.good && us(e, e.actors[0]));
+  if (ourLives.length >= 3) {
+    const great = [...new Set(ourLives.map(e => e.people[0]))].slice(0, 3);
+    add('golden', 3 + ourLives.length * 0.7, 'The Golden Age',
+      `In those days the court of the ${n(K1.id)} was the envy of the world, in the time of ${listNames(great.map(id => x.p(id)))}.`, ourLives[0]);
   }
 
   // Before the teller existed, with nothing else to say

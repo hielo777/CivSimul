@@ -1,24 +1,8 @@
-<a id="readme-top"></a>
-
-![Status](https://img.shields.io/badge/status-under--development-yellow)
-[![Play in Browser](https://img.shields.io/badge/Play--Now-Browser-green?logo=google-chrome&logoColor=white)](https://hielo777.github.io/CivSimul/)
-![GitHub last commit](https://img.shields.io/github/last-commit/hielo777/CivSimul)
-
-# 🔱 Civ Simul
+# Civ Simul
 
 Simulates the history of a fictional planet: a single nomad band grows into many societies that discover skills, settle, expand, split, fight, convert, collapse, and produce rulers, prophets, inventors, generals, martyrs and rebels. Every event records its causes, so the history can be read as cause and effect.
 
-<p align="center">
-  <a href="https://hielo777.github.io/CivSimul/">
-    <img src="Screenshot01.png" alt="Civilization Simulator" />
-  </a>
-  <br />
-  <a href="https://hielo777.github.io/CivSimul/">
-    <sub>Click here to try the demo >></sub>
-  </a>
-</p>
-
-## 💻 Run
+## Run
 
 Needs Node.js 18 or later; there are no dependencies.
 
@@ -56,7 +40,7 @@ This runs many seeds in parallel and prints the mean, median and range of wars (
 **Tests:**
 
 ```
-npm test          # regression tests on 5 worlds, then a build check (about 15 s)
+npm test          # regression tests on 7 worlds, then a build check (about 30 s)
 ```
 
 `tests/run.js` checks what no change may break: the same seed always gives the same history; every cell's owner lists the cell and the other way round; capitals lie inside their land; no negative or NaN numbers; ended societies hold nothing; causes always point back in time; every event can be narrated and told by every society; and the history book covers the whole run in chapters without gaps, with no broken text, and comes out the same every time; every credit names someone alive at the time, and every person's deeds read without broken text; and a world saved halfway, loaded and run on, has exactly the history (credits and epithets included) of one run straight through. How history *feels* is the balance report's job.
@@ -76,9 +60,7 @@ node demo.js --load=w42.civ 500 --book  # carry it on 500 more years: the same b
 
 The same seed always gives the same history.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## ℹ️ 📝 Code layout
+## Code layout
 
 | File | What it holds |
 |---|---|
@@ -108,6 +90,7 @@ The same seed always gives the same history.
 | `src/individuals.js` | Notable people, dynasties, faiths |
 | `src/orderTypes.js` | Forms of government and their effects (pure data) |
 | `src/orders.js` | Legitimacy, and how governments change |
+| `src/lives.js` | Personal lives: feasts, patronage, famous loves, scandals, madness, and how they move a society |
 | `src/deeds.js` | Who shaped each event; each person's deeds, character and legacy |
 | `src/importance.js` | Scores events as major / notable / minor |
 | `src/perspective.js` | Biased chronicles: each society's own account of its history |
@@ -123,9 +106,7 @@ The same seed always gives the same history.
 
 The modules are standard ES modules, so the same code can run in a browser later.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## 🌎 World generation (`src/world.js`)
+## World generation (`src/world.js`)
 
 The planet is built in layers, each derived from the ones before:
 
@@ -140,9 +121,7 @@ The planet is built in layers, each derived from the ones before:
 
 By default the planet has up to **two continents** separated by straits or open ocean (`continents: 1` gives one main landmass). Settings such as land share, continent size, number of continents and dry-belt strength are in `WORLD_DEFAULTS`. Override them with `createSim(seed, { width, height, world: { landFraction: 0.3 } })`. The default map is 48 × 30 cells, and the first band starts in a temperate river valley.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## 🤺 Skills (`src/tech.js`)
+## Skills (`src/tech.js`)
 
 Every skill has an effect. Skills that depend on a resource (copper, bronze, iron) can use a trade partner's land, so tin can be bought from a neighbour.
 
@@ -165,9 +144,7 @@ Skills spread in three ways: discovery (more likely with a living inventor, curi
 
 **Travel.** People walk over land, so a strait stops them. Boats cross up to 2 ocean cells, which is enough for narrow straits; sailing crosses up to 7, which reaches islands and other continents. Seafaring societies under pressure send colonists overseas.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## 🍖 Food and population (`src/society.js`)
+## Food and population (`src/society.js`)
 
 Each society has a **capacity** (how many people its land feeds) and a **pressure** (people ÷ capacity).
 
@@ -176,9 +153,7 @@ Each society has a **capacity** (how many people its land feeds) and a **pressur
 - **Hunger** is pressure after the granaries have been used. It decides famine deaths and births. Pressure itself (a full land) still drives expansion, splitting, land-hungry wars and discontent at having no room for the young.
 - **Famines** now come mostly from shocks that outlast the stores, and from nomads, who keep none. When a storing people starves, the chronicle cites **empty granaries**.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## 🧜🏼‍♂️ War at sea (`src/conflict.js`)
+## War at sea (`src/conflict.js`)
 
 Peoples with ships can make war on anyone across the water, not just their land neighbours.
 - **Sea power** (`navalStrength`) needs boats (coastal craft, weak) or sailing (sea-going fleets), a coast to build them on, and a people that looks to the sea. Mercantile peoples are stronger at sea, since trade fleets double as war fleets.
@@ -189,9 +164,7 @@ Peoples with ships can make war on anyone across the water, not just their land 
 
 Overseas provinces lie far from the capital, so they are the first to break away when unrest leads to secession, unless the realm rules the waves: the stronger its fleet against the strongest in the world, the likelier unrest breaks out on the home landmass instead. In the viewer, a society's page shows its fleet compared with the strongest in the world.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## 🧑🏽‍🤝‍🧑🏽 Peoples inside states (`src/peoples.js`)
+## Peoples inside states (`src/peoples.js`)
 
 Every cell remembers **which people lives there**, whoever rules it. Settling empty land plants the settlers' people; conquest, inherited crowns and seized provinces move the border, but the people on the land stay who they are. So a realm can hold several peoples: its own, and minorities it conquered or inherited.
 - **Weight on the realm.** Minorities make a realm harder to keep content, more so if they keep another faith.
@@ -202,9 +175,7 @@ Every cell remembers **which people lives there**, whoever rules it. Settling em
 
 In the viewer, the **Peoples** map colours each cell by the people living there and hatches the cells ruled by another people; a society's page lists the peoples in it.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## 🏇 Steppe hordes (`src/hordes.js`)
+## Steppe hordes (`src/hordes.js`)
 
 The dry steppe feeds great herds only for those who move with them: a settled people's penned herds make little of steppe and desert, and farmers don't claim dry steppe unless a river makes it worth ploughing. So the open steppe stays with the nomads.
 - **Horse peoples** are nomads with animal husbandry whose range lies mostly on open land (steppe, grassland, desert). Mounted, they fight half again as hard.
@@ -212,15 +183,11 @@ The dry steppe feeds great herds only for those who move with them: a settled pe
 - **Khans.** Now and then a khan arises among a horse people (likelier among martial peoples, in hard times, with many horse peoples around) and unites the horse peoples within two steps of his own into one **horde**: a form of government with a khan or khatun at its head, more than twice as warlike as a monarchy and a third stronger.
 - **Fate of a horde.** A horde that conquers settled land settles there, and its khans rule the conquered lands as emperors. A horde still on the move usually breaks apart when its khan dies (an heir holds it together about a third of the time), and its tribes ride their own way.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## ⛓️‍💥 Schisms (`src/schisms.js`)
+## Schisms (`src/schisms.js`)
 
 Once a faith is followed by four or more peoples (and is 40 years old), a reformer may rise among one of them, likelier among pious and unhappy peoples away from where the faith was born. The reformer breaks with it and founds a reformed faith of the same root ("the Pure Covenant of Olkara"); neighbours of the old faith may side with the reformer at once, and the new faith then spreads like any other, fastest while its reformer lives. A faith splits at most once in 80 years. Those who stay loyal resent the reformers, and faiths of one root hate each other more than strangers: **wars of heresy** are likelier than holy wars against other faiths, and the faiths call each other heretics in their chronicles.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## 🌆 Cities and great works (`src/cities.js`)
+## Cities and great works (`src/cities.js`)
 
 - **Cities.** A city grows at the capital of a settled people of 2,000+ that has farmed for 50 years; large realms grow one more city for every 20 provinces, in their richest provinces. Cities are places, not peoples: they keep their names and monuments when the land changes hands, and fall into ruin when it is abandoned or devastated.
 - **Great works.** A prosperous, well-governed realm of 2,000+ builds monuments in its cities, most often under an ambitious ruler (and half as often again as an empire). The people pay in toil (a little happiness); the government gains glory (legitimacy). Each kind of work helps whoever holds the city:
@@ -235,9 +202,30 @@ Once a faith is followed by four or more peoples (and is 40 years old), a reform
 
 - **Sack.** A city taken in war is sacked half the time: walls thrown down, libraries and harbours burned, palaces looted, temples of another faith desecrated (each by chance). A city that passes in peace (inheritance, union, secession) keeps everything.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
+## Personal lives and scandals (`src/lives.js`)
 
-## 📖 Deeds and legacy (`src/deeds.js`)
+The lives of the great move their people too. Now and then a notable person does something that sets them apart, or disgraces them (about 230 such episodes in a 1000-year run, two good for every scandal). Which it is depends on their role and character:
+
+| Episode | Who | What it does to their society |
+|---|---|---|
+| A great feast ("the Feast of Lamps") | rulers, chiefs (charismatic) | happier, more festive; costs a tenth of the stores |
+| Games, a great hunt | rulers, generals (ambitious) | festive, a little more martial |
+| Patronage of poets, astronomers, healers… | rulers, statesmen (curious) | inspired: discoveries come faster |
+| A treatise ("the Book of the Stars") | inventors, statesmen, prophets (curious) | inspired |
+| A fashion ("painted faces", "a new kind of dance") | trendsetters, rulers | festive, a little more mercantile |
+| A famous love, sung across the land | rulers, generals, rebels, trendsetters | happier |
+| Opening the granaries in hard times | rulers, prophets, chiefs (kind) | happier, more legitimate; costs a third of the stores |
+| A heroic feat, a long retreat in prayer | generals; prophets | happier; more martial or more pious |
+| A love affair at court, bribes, a prophet's fall from grace | rulers, statesmen, generals, prophets | unhappier, less legitimate |
+| Extravagance ("a palace of mirrors") | rulers | unhappier, less legitimate; costs two-fifths of the stores |
+| Madness in old age | rulers over 55 | unhappier, much less legitimate, less inspired |
+| A feud at court | two notable people of one society | unhappier, less festive |
+
+The effects go through three levels kept for each society, which fade over a decade or two: **glamour** (−0.15 to +0.15, added to the people's mood), **inspiration** (up to +60 % to discoveries and to skills learned from trade partners) and **festivity** (trust grows faster with every neighbour, and new fashions catch on more often). Over 80 worlds this made wars about 10 % rarer and breakaways about 11 % rarer, and writing came about 28 years earlier; other measures stayed within chance.
+
+Episodes are 'personal' events in the chronicle, count as deeds (`deedPhrases`: "held the Feast of Lamps", "was patron of the astronomers", "fell into madness in old age") and earn epithets: the Magnificent, the Generous, the Learned, the Debauched, the Mad. A society's own chronicle hushes up its rulers' scandals or blames them on slanderers. The history book has a thread for a golden age (one court's many distinctions) and for an age of scandal; told by the society itself, the golden age is kept and the scandals left to the editor's note. In the viewer, a society's page shows its court life (admired, scandalised, inspired, festive) and the latest episode.
+
+## Deeds and legacy (`src/deeds.js`)
 
 Notable people tilt history all the time: an ambitious ruler makes war likelier, a living prophet spreads a faith three times faster, an unloved or cruel ruler drags the people's mood down until provinces break away. Each event records the people who shaped it as `credits`, alongside `people` (who appears in its story):
 
@@ -261,9 +249,7 @@ From the credits come:
 
 The history book picks each age's figures by their legacy within that age and lists what they did in it. The terminal demo lists the greatest figures of the run.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## 👑  Governments (`src/orderTypes.js`, `src/orders.js`)
+## Governments (`src/orderTypes.js`, `src/orders.js`)
 
 Every society has a form of government, its **order**:
 
@@ -280,9 +266,7 @@ Every society has a form of government, its **order**:
 
 Each order has a **legitimacy** (0–1). It starts high, wears away with age, falls with famine, defeat, unhappiness and succession crises, and rises with victories, prosperity, charismatic rulers and each new reign. Young, legitimate orders are confident and expansive; discredited ones invite unrest, secession, revolution and coups. Exact effects are in the `ORDERS` table.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## 🤝 Diplomacy and alliances (`src/diplomacy.js`)
+## Diplomacy and alliances (`src/diplomacy.js`)
 
 Kinship restrains war between related peoples, but it fades over the generations. **Trust** can take its place. It is built by trading, sharing a faith, and standing together as allies, and lost through war, betrayal and grudges. High trust restrains war between strangers almost as strongly as close kinship.
 
@@ -292,9 +276,7 @@ Neighbours that trust each other and face a **common threat** (a strong neighbou
 - When war comes, each ally decides whether to march. Allies who stay away lose much of the trust between them, and often the alliance.
 - Alliances also end through distrust, through an ambitious ruler of a much stronger partner, or quietly once the threat has passed.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## ☮️ Peaceful unions (`src/unions.js`)
+## Peaceful unions (`src/unions.js`)
 
 States can also grow without conquest:
 - **Inheritance.** Rulers of friendly or allied monarchies marry their houses together. When a line dies out with no heir, its crown may pass to the married house, and the two realms unite.
@@ -303,21 +285,15 @@ States can also grow without conquest:
 
 The inheriting or larger society takes in the other's people, land and most of its skills. United realms can still break apart later through secession and collapse.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## ☣️ Epidemics (`src/disease.js`)
+## Epidemics (`src/disease.js`)
 
 Every society has a **disease load**, which grows with farming, herding, crowding and trade, and an **immunity**, built over generations of living with that load and by surviving epidemics. Outbreaks start where the load is high. Each epidemic carries the strength of the society it came from and spreads along land borders and trade routes, by sea too. How deadly it is depends on the gap between its strength and the immunity of the people it reaches. A people that has never lived with such diseases ("virgin soil") can lose a fifth to a third of its population, while one that has lived with them loses little. Survivors gain some immunity. Epidemics rarely end a society outright; they weaken it, making it easier to conquer, more likely to fall apart, and liable to lose skills it no longer has the people to keep. Arrivals that kill under 3% are kept in the data but not told as history.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## 🛘 Collapse of great realms
+## Collapse of great realms
 
 An old (60+ years), large (25+ cells) empire or kingdom whose legitimacy has fallen below 0.25 may fall apart all at once. It splits into 2–4 contiguous successor states, each under a ruler of its own, while the capital's region carries on as a chastened rump.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## 🤥 Biased chronicles (`src/perspective.js`)
+## Biased chronicles (`src/perspective.js`)
 
 The chronicle is the true history. Each society also has **its own account** of the events it took part in, including those of the ancestors it split from:
 - **Legends.** Whatever happened before the society (or its ancestor at the time) learned to write is remembered, not recorded. Numbers swell with the centuries, and dates blur to the decade or half-century ("c. 450").
@@ -328,9 +304,7 @@ The chronicle is the true history. Each society also has **its own account** of 
 
 Accounts are made when the history is read, and the same teller always tells an event the same way; they don't change the simulation. In the viewer a society tells its history **as it would have in the year on the timeline**: with that year's faith, government, ruling house and allies (a house that falls later is not yet "the usurpers"). Choose **Told by → The selected society**, or open any event to compare each side's version. In code, pass an `asOf` to `chronicleOf`; without one, a society speaks as it stands at the end of the run.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## 📗 The history book (`src/history.js`)
+## The history book (`src/history.js`)
 
 `writeHistory(sim, n, x)` turns a finished run into a book of chapters, about one per 120 years (between 2 and 12 for most runs):
 1. **Ages begin at turning points:** the first fields, the first city, a new faith (the first counts most), a great schism, the rise of a horde, a great sack, the first discovery anywhere of writing, bronze, iron or sailing, the first crossing of the open sea, a pandemic, the collapse of a great realm, a new empire, a great conquest or union of crowns, and a new greatest power (a realm that leads the world for 30 years). The strongest are chosen, kept at least about half a chapter apart; an age that runs too long is split at its strongest moment.
@@ -346,9 +320,7 @@ Accounts are made when the history is read, and the same teller always tells an 
 
 The true book uses the true history, and the same world always gets the same book, true or told. It draws on `sim.census`, a count of peoples, souls and realm sizes taken every 10 years; the census uses no randomness, so it changes nothing that happens. `historyToMarkdown(book)` gives it as text.
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## 💾 Save and load (`src/save.js`)
+## Save and load (`src/save.js`)
 
 `saveSim(sim)` turns a world into a plain object for JSON: the map, every society, person, dynasty, faith, city and event, the census, and the random generator's position (`mulberry32` exposes it as `rng.state()`). `loadSim(json)` makes it a world again, which steps on as if it had never stopped: a world saved in year 500 and run 500 more years has the same history, event for event, as one run straight to 1000 (`npm test` checks this on every test world). That is also why a save made in the viewer and continued there gives the same book as a longer run of the same seed.
 
@@ -356,9 +328,7 @@ A save file (`.civ`) is gzipped JSON, about 0.3 MB for 1000 years (1.8 MB unpack
 
 What a save does *not* do yet: keep step with changes to the simulation's rules. A save loads fine after a rules change, and its past stays as it was, but the years after that follow the new rules, so they won't match a fresh run of the same seed. If a later version adds new kinds of state, old saves will need a small upgrade step in `loadSim` (the `version` field is there for that).
 
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>
-
-## 🔂 The yearly loop (`src/sim.js`)
+## The yearly loop (`src/sim.js`)
 
 1. Land recovers; disasters roll.
 2. For each society: capacity and pressure, granaries, births and deaths, famine, discovery, loss of skills, settling, migration, expansion or splitting, happiness and unrest.
@@ -367,5 +337,3 @@ What a save does *not* do yet: keep step with changes to the simulation's rules.
 5. Contact and war between neighbours, and across the sea for peoples with fleets. Wars start from grudges, land hunger (a land past full), lost lands, ambition, martial culture, faith and heresy, plunder (horse peoples raiding the settled), held back by kinship, trust, war weariness and a 10–25-year truce after each war.
 6. Cities: new owners, sacks, ruins, new cities and great works.
 7. Relations fade: kinship over generations, grudges over decades. Every 10 years, a census for the history book.
-
-<p align="right">(<a href="#readme-top">⬆  back to top  ⬆</a>)</p>

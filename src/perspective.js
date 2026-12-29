@@ -303,6 +303,13 @@ export function tellAs(sim, v, e, n, x) {
     case 'knowledge_lost':
     case 'refuge':
       return leaveOut(0.3) ? null : plain();
+    case 'personal': {
+      // Our own great are above reproach: their scandals are hushed up, or blamed on slanderers
+      if (d.good || !us(e.actors[0])) return plain();
+      if (leaveOut(0.6)) return null;
+      return out(d.kind === 'madness' ? `${x.p(e.people[0])} grew weary in old age, and the ${n(e.actors[0])} grieved.`
+        : `Enemies of ${x.p(e.people[0])} spread slanders about them among the ${n(e.actors[0])}.`);
+    }
     default:
       return plain();
   }

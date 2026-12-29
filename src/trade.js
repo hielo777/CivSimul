@@ -62,7 +62,7 @@ export function tradePhase(sim) {
       const learned = [];
       for (const tagId of Object.keys(teacher.knowledge)) {
         if (!canDiscover(learner, sim.world, tagId, sim)) continue;
-        const p = 0.01 * (0.5 + learner.traits.curious) * (1 + (a.traits.mercantile + b.traits.mercantile) / 2);
+        const p = 0.01 * (0.5 + learner.traits.curious) * (1 + (a.traits.mercantile + b.traits.mercantile) / 2) * (1 + (learner.stats.inspiration || 0));
         if (rng() >= p) continue;
         learner.knowledge[tagId] = { acquired: sim.year, source: 'learned', fromId: teacher.id, retention: 1, suppressed: false };
         learned.push(tagId);

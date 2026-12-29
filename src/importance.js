@@ -14,6 +14,7 @@ const BASE = {
   voyage: 2, trade_route: 2, alliance: 2, alliance_broken: 2,
   migration: 1, expansion: 1, knowledge_lost: 1, disaster: 1, ruler_death: 1, learned: 1,
   prophet_death: 1, cultural_shift: 1,
+  personal: 1,
   horde_rises: 3, horde_breaks: 2, schism: 2, city_founded: 1, great_work: 2, sack: 2, city_ruined: 1,
 };
 
@@ -24,6 +25,7 @@ export function importance(e, firstInWorld = false) {
   let v = BASE[e.type] ?? 1;
   switch (e.type) {
     case 'discovery':  if (firstInWorld) v = 3; break;
+    case 'personal':   if (['patronage', 'generosity', 'affair', 'extravagance', 'madness', 'disgrace'].includes(e.data.kind)) v = 2; break;
     case 'trade_route': if (!firstInWorld) v = 1; break; // only the first link between two landmasses is notable
     case 'famine':     if (e.data.deaths < 150) v = 1; break;
     case 'disaster':   if (e.data.devastated || sum(e.data.deaths) > 150) v = 2; break;

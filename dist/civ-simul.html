@@ -1738,6 +1738,7 @@ function countDeeds(sim, e) {
     case 'succession_crisis': if (d.outcome === 'usurped') add(P(d.claimant), 'seized'); break;
     case 'new_order': add(P(d.leader ?? e.people?.[0]), 'orders'); break;
     case 'horde_rises': add(P(d.khan), 'hordes'); break;
+    case 'personal': add(P(e.people[0]), d.kind); if (d.rival) add(P(d.rival), 'feud'); break;
   }
 }
 
@@ -1790,6 +1791,7 @@ function deedsOf(sim, id, events = sim.chronicle.events) {
       case 'alliance_broken': if (parts.includes('betrayed')) put('betrayed', e, e.actors.find(s => s !== p.societyId)); break;
       case 'union': if (parts.includes('united')) put('united', e, e.actors[1]); break;
       case 'martyrdom': if (first) put('martyr', e, e.actors[1]); break;
+      case 'personal': if (first) put(d.kind, e, d.kind === 'feud' ? d.rival : d.title); else if (d.rival === id) put('feud', e, e.people[0]); break;
     }
   }
   return [...out.values()];
@@ -1798,6 +1800,9 @@ function deedsOf(sim, id, events = sim.chronicle.events) {
 const DEED_WEIGHT = {
   faith: 10, converted: 3, invented: 6, house: 4, seized: 5, order: 6, horde: 8, freed: 6, lostLand: 1, realmFell: 6, realmBroke: 6,
   conquered: 7, warWon: 1.5, warLost: 0.5, sacked: 3, built: 4, city: 2, expanded: 0.6, allied: 1, betrayed: 2, united: 6, martyr: 4,
+  // personal lives (lives.js): distinctions, and scandals (infamy is remembered too)
+  feast: 1.5, games: 1.5, patronage: 3, romance: 1, generosity: 3, treatise: 3, fashion: 2, ascetic: 1.5, feat: 1.5,
+  affair: 1, extravagance: 1.5, corruption: 1, madness: 2, disgrace: 1.5, feud: 1,
 };
 
 /**
@@ -1865,6 +1870,23 @@ function deedPhrases(sim, id, n, x, events) {
   say('betrayed', () => `broke faith with ${peoples(g('betrayed').items, n)}`);
   const lostN = lostCells(g('lostLand'));
   if (by('lostLand')) out.push({ text: `lost ${num(lostN)} ${lostN === 1 ? 'province' : 'provinces'} to rebels and breakaways`, weight: Math.min(8, 0.25 * lostN) - 20 }); // losses after gains
+  // personal lives: what set them apart
+  say('patronage', () => `was patron of the ${listNames(g('patronage').items)}`);
+  say('treatise', () => `wrote ${listNames(g('treatise').items)}`);
+  say('generosity', () => `opened the granaries to the hungry${g('generosity').events.length > 1 ? ` ${times(g('generosity').events.length)}` : ''}`);
+  say('feast', () => `held ${listNames(g('feast').items)}`);
+  say('games', () => `held ${listNames(g('games').items)}`);
+  say('fashion', () => `made ${listNames(g('fashion').items)} the fashion`);
+  say('ascetic', () => `spent ${listNames(g('ascetic').items)} in prayer`);
+  say('feat', () => listNames(g('feat').items));
+  say('romance', () => 'was famed for a great love');
+  // scandals, after achievements
+  say('affair', () => 'caused a scandal with a love affair', -4);
+  say('extravagance', () => `squandered the stores on ${listNames(g('extravagance').items)}`, -4);
+  say('corruption', () => 'was caught taking bribes', -4);
+  say('disgrace', () => 'fell from grace in a scandal', -4);
+  say('feud', () => `feuded with ${listNames(g('feud').items.map(id => (x.p ? x.p(id) : 'a rival')))}`, -5);
+  say('madness', () => 'fell into madness in old age', -3);
   // setbacks come after achievements
   say('realmBroke', () => `saw the realm of the ${listNames(g('realmBroke').items.map(n))} break apart`, -10);
   say('realmFell', () => `saw the realm of the ${listNames(g('realmFell').items.map(n))} fall`, -10);
@@ -1887,7 +1909,13 @@ function characterOf(sim, id) {
   if (D.collapses) return 'a ruler under whom the realm broke apart';
   if ((D.conquests || 0) >= 2 || (D.gained || 0) >= 10 || ((D.conquests || 0) && (D.won || 0) >= 3)) return 'a conqueror';
   if ((D.ceded || 0) >= 6) return p.role === 'ruler' ? 'a ruler under whom the realm broke apart' : 'a commander of lost causes';
+  if (D.madness) return 'a ruler who fell into madness';
+  const scandals = (D.affair || 0) + (D.extravagance || 0) + (D.corruption || 0) + (D.disgrace || 0);
+  if (scandals >= 2) return 'dogged by scandal';
   if ((D.works || 0) + (D.cities || 0) >= 2) return 'a builder';
+  if ((D.patronage || 0) + (D.treatise || 0) >= 2) return p.role === 'inventor' ? 'a great sage' : 'a patron of learning';
+  if ((D.feast || 0) + (D.games || 0) + (D.fashion || 0) >= 2) return p.role === 'trendsetter' ? 'the arbiter of taste' : 'a magnificent host';
+  if (D.generosity) return 'beloved for their generosity';
   if ((D.wars || 0) >= 4) return (D.won || 0) >= (D.wars || 0) * 0.6 ? 'a warrior' : 'an unlucky warrior';
   if ((D.unions || 0)) return 'a uniter of crowns';
   if ((D.alliances || 0) >= 2 && !(D.begun || 0) && reign >= 15) return 'a peacemaker';
@@ -1900,8 +1928,13 @@ function characterOf(sim, id) {
 function deedEpithet(p, reign) {
   const D = p.deeds || {};
   if ((D.conquests || 0) >= 2) return 'the Conqueror';
+  if (D.madness) return 'the Mad';
   if ((D.won || 0) >= 3 && (D.won || 0) >= 2 * (D.lost || 0)) return 'the Victorious';
   if ((D.works || 0) >= 2) return 'the Builder';
+  if ((D.feast || 0) + (D.games || 0) + (D.patronage || 0) >= 2) return 'the Magnificent';
+  if (D.generosity) return 'the Generous';
+  if ((D.affair || 0) + (D.extravagance || 0) >= 2) return 'the Debauched';
+  if ((D.patronage || 0) + (D.treatise || 0) >= 1 && p.traits.curiosity > 0.7) return 'the Learned';
   if ((D.unions || 0) >= 1 && (D.wars || 0) <= 1) return 'the Uniter';
   if (p.role === 'ruler' && (D.collapses || (D.ceded || 0) >= 15)) return 'the Unlucky'; // the realm broke apart under them
   if ((D.betrayals || 0) >= 1) return 'the Faithless';
@@ -2193,6 +2226,7 @@ function leadershipMood(sim, s) {
   if (ruler) mood += (ruler.traits.charisma - 0.5) * 0.15 - Math.max(0, ruler.traits.cruelty - 0.5) * 0.2;
   const faith = s.faithId && sim.faiths[s.faithId - 1];
   if (faith && sim.year - faith.foundedYear < 50) mood += 0.05;
+  mood += s.stats.glamour || 0; // the lives of its great: feasts and famous loves, or scandals (lives.js)
   return mood;
 }
 
@@ -2282,7 +2316,7 @@ function individualsPhase(sim) {
     if (!livingWith(sim, s, 'prophet') && rng() < 0.0012 * (0.3 + s.traits.pious) * (1 + 4 * misery)) {
       foundFaith(sim, s, createIndividual(sim, s, 'prophet'));
     }
-    if (s.happiness > 0.5 && pop > 300 && rng() < 0.0012) {
+    if (s.happiness > 0.5 && pop > 300 && rng() < 0.0012 * (1 + 2 * (s.stats.festivity || 0))) { // fashions catch on in festive times (lives.js)
       culturalShift(sim, s, createIndividual(sim, s, 'trendsetter'));
     }
     if (s.happiness < 0.35 && pop >= 200 && !livingWith(sim, s, 'rebel') && rng() < 0.01) {
@@ -2541,6 +2575,9 @@ function diplomacyPhase(sim) {
       if (!rel) continue;
       if (s.faithId && s.faithId === t.faithId) rel.trust = Math.min(1, rel.trust + 0.002);
       if (allianceBetween(sim, s.id, t.id)) rel.trust = Math.min(1, rel.trust + 0.003);
+      // Feasts, games and fashions bring neighbours together (lives.js)
+      const festive = (s.stats.festivity || 0) + (t.stats.festivity || 0);
+      if (festive) rel.trust = Math.min(1, rel.trust + 0.0015 * festive);
     }
   }
 
@@ -3263,6 +3300,25 @@ function deathText(e) {
 const RUIN = { walls: () => 'throw down its walls', temple: () => 'desecrate its great temple', palace: w => `loot ${w.name}`,
                library: () => 'burn its great library', harbour: () => 'burn its harbour' };
 
+/** Personal lives (lives.js): P is the person, S the society */
+const PERSONAL = {
+  feast:        (e, P, S) => `${P} of the ${S} holds ${e.data.title}; the people speak of it for years.`,
+  games:        (e, P, S) => `${P} holds ${e.data.title}, and the ${S} flock to watch.`,
+  patronage:    (e, P, S) => `${P} becomes patron of the ${e.data.title}${e.data.city ? ` of ${e.data.city}` : ''}, and new ideas flourish among the ${S}.`,
+  romance:      (e, P, S) => `The love of ${P} becomes a song sung across the land of the ${S}.`,
+  generosity:   (e, P, S) => `In hard times ${P} opens the granaries to the hungry of the ${S}.`,
+  treatise:     (e, P, S) => `${P} of the ${S} writes ${e.data.title}.`,
+  fashion:      (e, P, S) => `${P} makes ${e.data.title} the fashion among the ${S}.`,
+  ascetic:      (e, P, S) => `The prophet ${P} spends ${e.data.title} in prayer, and the ${S} marvel at it.`,
+  feat:         (e, P, S) => `${P} of the ${S} ${e.data.title}.`,
+  affair:       (e, P, S) => `Scandal among the ${S}: the love affair of ${P} with a courtier is the talk of the land.`,
+  extravagance: (e, P, S) => `${P} empties the stores of the ${S} to build ${e.data.title}.`,
+  corruption:   (e, P, S) => `${P} of the ${S} is caught taking bribes.`,
+  madness:      (e, P, S) => `${P}, ruler of the ${S}, falls into madness.`,
+  disgrace:     (e, P, S) => `The prophet ${P} falls from grace in a scandal that shakes the faithful of the ${S}.`,
+  feud:         (e, P, S, x) => `A bitter feud between ${P} and ${x.p(e.people[1])} divides the ${S}.`,
+};
+
 const NARRATE = {
   founding:       (e, n) => `${n(e.actors[0])} appear as a band of ${e.data.population} nomads.`,
   discovery:      (e, n, x) => e.data.inventor
@@ -3404,6 +3460,7 @@ const NARRATE = {
                                 (e.data.destroyed.length ? ` and ${listNames(e.data.destroyed.map(w => RUIN[w.type](w)))}.` : '.'),
   city_ruined:       (e, n) => `${e.data.city}, once a city of the ${n(e.actors[0])}, is abandoned and falls into ruin` +
                                 (e.data.works.length ? `, with ${listNames(e.data.works)}.` : '.'),
+  personal:          (e, n, x) => PERSONAL[e.data.kind](e, x.p(e.people[0]), n(e.actors[0]), x),
   martyrdom:         (e, n, x) => `${x.p(e.people[0])} of the ${n(e.actors[0])} dies a martyr resisting the ${n(e.actors[1])}.`,
 };
 
@@ -3428,6 +3485,7 @@ const BASE = {
   voyage: 2, trade_route: 2, alliance: 2, alliance_broken: 2,
   migration: 1, expansion: 1, knowledge_lost: 1, disaster: 1, ruler_death: 1, learned: 1,
   prophet_death: 1, cultural_shift: 1,
+  personal: 1,
   horde_rises: 3, horde_breaks: 2, schism: 2, city_founded: 1, great_work: 2, sack: 2, city_ruined: 1,
 };
 
@@ -3438,6 +3496,7 @@ function importance(e, firstInWorld = false) {
   let v = BASE[e.type] ?? 1;
   switch (e.type) {
     case 'discovery':  if (firstInWorld) v = 3; break;
+    case 'personal':   if (['patronage', 'generosity', 'affair', 'extravagance', 'madness', 'disgrace'].includes(e.data.kind)) v = 2; break;
     case 'trade_route': if (!firstInWorld) v = 1; break; // only the first link between two landmasses is notable
     case 'famine':     if (e.data.deaths < 150) v = 1; break;
     case 'disaster':   if (e.data.devastated || sum(e.data.deaths) > 150) v = 2; break;
@@ -3792,6 +3851,13 @@ function tellAs(sim, v, e, n, x) {
     case 'knowledge_lost':
     case 'refuge':
       return leaveOut(0.3) ? null : plain();
+    case 'personal': {
+      // Our own great are above reproach: their scandals are hushed up, or blamed on slanderers
+      if (d.good || !us(e.actors[0])) return plain();
+      if (leaveOut(0.6)) return null;
+      return out(d.kind === 'madness' ? `${x.p(e.people[0])} grew weary in old age, and the ${n(e.actors[0])} grieved.`
+        : `Enemies of ${x.p(e.people[0])} spread slanders about them among the ${n(e.actors[0])}.`);
+    }
     default:
       return plain();
   }
@@ -4219,6 +4285,23 @@ function threads(sim, ch, evs, n, x, stats) {
       (lost.length ? `; ${listNames(lost.map(w => w.name))} ${lost.length === 1 ? 'was' : 'were'} lost.` : '.'), [sack.actors[0], sack.actors[1]], sack);
   }
 
+  // A golden age: one court whose great set the age alight; or one sunk in scandal (lives.js)
+  const lives = of('personal');
+  const court = good => byActor(lives.filter(e => e.data.good === good)).sort((a, b) => b[1].length - a[1].length || a[0] - b[0])[0];
+  const golden = court(true);
+  if (golden && golden[1].length >= 4) {
+    const [id, es] = golden;
+    const told = [...es].sort((a, b) => b.importance - a.importance || a.id - b.id).slice(0, 3).sort((a, b) => a.id - b.id);
+    add('golden', 2 + es.length * 0.7, `The Golden Age of the ${n(id)}`,
+      `The court of the ${n(id)} was the wonder of the age: ${listNames(told.map(e => NARRATE.personal(e, n, x).replace(/[.;].*$/, '').replace(` of the ${n(id)}`, '')))}.`, [id], told[0]);
+  }
+  const shamed = court(false);
+  if (shamed && shamed[1].length >= 3) {
+    const [id, es] = shamed;
+    add('scandal', 1.5 + es.length * 0.6, `The Scandals of the ${n(id)}`,
+      `Scandal dogged the great of the ${n(id)}: ${listNames([...new Set(es.map(e => x.p(e.people[0])))].slice(0, 3))} ${es.length === 1 ? 'was' : 'were'} disgraced ${times(es.length)} over.`.replace(' over.', '.'), [id], es[0]);
+  }
+
   // A turning point that names the chapter, even when nothing above fits it
   if (ch.opening?.key === 'hegemon' && !rise) {
     const { id, prev } = ch.opening.data;
@@ -4338,7 +4421,7 @@ function writeHistory(sim, n, x) {
 
 /* ---------- the book as one society tells it ---------- */
 
-const SILENCE = { war: ['defeat', 'defeats'], sack: ['sacked city', 'sacked cities'], horde_breaks: ['broken horde', 'broken hordes'], famine: ['famine', 'famines'], secession: ['lost province', 'lost provinces'],
+const SILENCE = { personal: ['court scandal', 'court scandals'], war: ['defeat', 'defeats'], sack: ['sacked city', 'sacked cities'], horde_breaks: ['broken horde', 'broken hordes'], famine: ['famine', 'famines'], secession: ['lost province', 'lost provinces'],
   revolt: ['rising of subjects', 'risings of subjects'], knowledge_lost: ['forgotten skill', 'forgotten skills'],
   refuge: ['flight from home', 'flights from home'] };
 const ORDER_GLORY = { empire: 'The Founding of the Empire', republic: 'The Freedom of the People', theocracy: 'The Holy Rule',
@@ -4622,6 +4705,14 @@ function tellerThreads(sim, v, ch, evs, tl, n, N, x, written) {
       (e.data.destroyed.length ? `; ${listNames(e.data.destroyed.map(w => w.name))} ${e.data.destroyed.length === 1 ? 'was' : 'were'} lost.` : '.'), e);
   }
 
+  // Our own golden age (our scandals were slanders, and go untold)
+  const ourLives = tl.filter(e => e.type === 'personal' && e.data.good && us(e, e.actors[0]));
+  if (ourLives.length >= 3) {
+    const great = [...new Set(ourLives.map(e => e.people[0]))].slice(0, 3);
+    add('golden', 3 + ourLives.length * 0.7, 'The Golden Age',
+      `In those days the court of the ${n(K1.id)} was the envy of the world, in the time of ${listNames(great.map(id => x.p(id)))}.`, ourLives[0]);
+  }
+
   // Before the teller existed, with nothing else to say
   if (K1 !== me) add('forefathers', 2, `The Days of the ${n(K1.id)}`, `In those days the forefathers of the ${n(me.id)} were the ${n(K1.id)}.`);
 
@@ -4856,6 +4947,158 @@ function breakHorde(sim, s, khan, h) {
 }
 
 return { isHorsePeople, hordesPhase };
+})();
+
+// ---- src/lives.js
+const __src_lives_js = (() => {
+/**
+ * Personal lives: what notable people do that sets them apart, and the scandals that bring them low.
+ *
+ * Beyond wars and reforms, the lives of the great move their people. A ruler's great feast or a famous
+ * love lifts the mood of a realm; a patron of poets or a sage's treatise sparks new ideas; a fashion
+ * or a festival gets people mixing, at home and with their neighbours. An affair, an extravagance or
+ * a ruler's madness does the opposite.
+ *
+ * These effects work through three levels kept for each society, which fade over a decade or two:
+ *   s.stats.glamour      happiness from the lives of its great (−0.15 to +0.15, added to the people's mood)
+ *   s.stats.inspiration  creativity: discoveries, and skills learned from trade partners, up to 60% likelier
+ *   s.stats.festivity    social life: trust grows faster with every neighbour, and new fashions catch on (0–1)
+ * plus the government's legitimacy, which triumphs raise and scandals lower.
+ *
+ * Every episode is recorded as a 'personal' event (data.kind says which), names the person, and counts
+ * toward their deeds, epithets and legacy (deeds.js).
+ */
+const { clamp01 } = __src_util_js;
+const { totalPopulation } = __src_society_js;
+const { adjustLegitimacy } = __src_orderTypes_js;
+const { citiesOf } = __src_cities_js;
+
+/** How often each role's life makes history (per person per year) */
+const RATE = { ruler: 0.012, chief: 0.01, prophet: 0.03, inventor: 0.03, general: 0.02, statesman: 0.04, trendsetter: 0.05, rebel: 0.01 };
+
+/**
+ * Each kind of episode: who can have it, how likely (from their character), what it does.
+ * good: a distinction (true) or a scandal (false). imp: how much it matters to the story.
+ */
+const EPISODES = {
+  feast:       { good: true,  imp: 1, roles: ['ruler', 'chief'], w: p => p.traits.charisma + p.traits.ambition * 0.5,
+                 fx: { glamour: 0.06, festivity: 0.4, stores: 0.1 } },
+  games:       { good: true,  imp: 1, roles: ['ruler', 'general'], w: p => p.traits.ambition * 0.8, need: s => s.lifestyle === 'settled',
+                 fx: { glamour: 0.04, festivity: 0.5, martial: 0.02 } },
+  patronage:   { good: true,  imp: 2, roles: ['ruler', 'statesman'], w: p => p.traits.curiosity * 1.2, need: s => s.lifestyle === 'settled',
+                 fx: { inspiration: 0.3, glamour: 0.03, curious: 0.02 } },
+  romance:     { good: true,  imp: 1, roles: ['ruler', 'general', 'rebel', 'trendsetter'], w: p => p.traits.charisma * 0.7,
+                 fx: { glamour: 0.08 } },
+  generosity:  { good: true,  imp: 2, roles: ['ruler', 'prophet', 'chief'], w: p => p.traits.charisma + p.traits.zeal * 0.5 - p.traits.cruelty,
+                 need: s => (s.stats.hunger ?? 0) > 1 || s.stats.shock > 0.15, fx: { glamour: 0.08, legitimacy: 0.05, stores: 0.3 } },
+  treatise:    { good: true,  imp: 1, roles: ['inventor', 'statesman', 'prophet'], w: p => p.traits.curiosity * 1.5,
+                 fx: { inspiration: 0.25, curious: 0.01 } },
+  fashion:     { good: true,  imp: 1, roles: ['trendsetter', 'ruler'], w: p => (p.role === 'trendsetter' ? 2 : 0.3) * p.traits.charisma,
+                 fx: { festivity: 0.5, glamour: 0.04, mercantile: 0.02 } },
+  ascetic:     { good: true,  imp: 1, roles: ['prophet'], w: p => p.traits.zeal * 1.5,
+                 fx: { glamour: 0.03, pious: 0.03 } },
+  feat:        { good: true,  imp: 1, roles: ['general', 'ruler'], w: p => (p.role === 'general' ? 1 : 0.3) * (p.traits.ambition + p.traits.cruelty * 0.5),
+                 fx: { glamour: 0.04, martial: 0.02, legitimacy: 0.02 } },
+  affair:      { good: false, imp: 2, roles: ['ruler', 'prophet', 'general', 'statesman'], w: p => (1 - p.traits.zeal) * 0.6 + p.traits.charisma * 0.2,
+                 fx: { glamour: -0.06, legitimacy: -0.06 } },
+  extravagance:{ good: false, imp: 2, roles: ['ruler'], w: p => p.traits.ambition * 0.5 + (1 - p.traits.curiosity) * 0.3, need: s => s.lifestyle === 'settled',
+                 fx: { glamour: -0.07, legitimacy: -0.04, stores: 0.4, festivity: 0.2 } },
+  corruption:  { good: false, imp: 1, roles: ['statesman', 'general'], w: p => p.traits.ambition * 0.8 + p.traits.cruelty * 0.4,
+                 fx: { glamour: -0.04, legitimacy: -0.05 } },
+  madness:     { good: false, imp: 2, roles: ['ruler'], w: (p, sim) => (sim.year - p.born >= 55 ? 0.35 : 0),
+                 fx: { glamour: -0.08, legitimacy: -0.1, inspiration: -0.1 } },
+  disgrace:    { good: false, imp: 2, roles: ['prophet'], w: p => (1 - p.traits.zeal) * 0.8,
+                 fx: { glamour: -0.05, pious: -0.05 } },
+  feud:        { good: false, imp: 1, roles: ['ruler', 'general', 'statesman', 'prophet', 'rebel'], w: p => p.traits.ambition * 0.6 + p.traits.cruelty * 0.3,
+                 need: (s, sim, p) => !!rivalOf(sim, s, p), fx: { glamour: -0.05, festivity: -0.3 } },
+};
+
+const pick = (rng, list) => list[Math.floor(rng() * list.length)];
+const rivalOf = (sim, s, p) => sim.living.find(q => q !== p && q.societyId === s.id && ['ruler', 'general', 'statesman', 'prophet', 'rebel'].includes(q.role)) || null;
+
+const FEASTS = ['the Feast of a Hundred Days', 'the Feast of Lamps', 'the Feast of the Harvest Moon', 'the Great Feast', 'the Feast of Seven Courts'];
+const GAMES = ['the Games', 'the Great Hunt', 'the Horse Races', 'the Contest of Champions'];
+const ARTS = ['poets', 'singers', 'astronomers', 'builders', 'healers', 'scribes', 'mathematicians', 'storytellers', 'painters'];
+const BOOKS = ['the Book of the Stars', 'the Book of Measures', 'the Treatise on Healing', 'the Book of Rivers', 'the Treatise on Numbers',
+  'the Book of Seasons', 'the Sayings', 'the Book of the Earth', 'the Treatise on Metals'];
+const FASHIONS = ['long braided hair', 'painted faces', 'bright woven cloaks', 'a new kind of dance', 'masks at festivals',
+  'bronze rings', 'songs of the sea', 'tall headdresses', 'dyed robes', 'evening storytelling'];
+const RETREATS = ['forty days in the desert', 'a year on a mountain', 'seven years of silence', 'a long fast'];
+const FEATS = ['killed a great beast with a spear', 'won a famous single combat', 'swam a flooded river in armour', 'climbed the highest peak'];
+const FOLLIES = ['a pleasure garden of a thousand lamps', 'a golden barge', 'a palace of mirrors', 'a hunting park walled in stone', 'a menagerie of strange beasts'];
+
+/** The words of an episode, chosen when it happens (titles that set the person apart) */
+function details(sim, s, p, kind) {
+  const { rng } = sim;
+  const city = citiesOf(sim, s)[0]?.name ?? null;
+  switch (kind) {
+    case 'feast': return { title: pick(rng, FEASTS) };
+    case 'games': return { title: `${pick(rng, GAMES)} of ${p.name}` };
+    case 'patronage': return { title: pick(rng, ARTS), city };
+    case 'treatise': return { title: pick(rng, BOOKS) };
+    case 'fashion': return { title: pick(rng, FASHIONS) };
+    case 'ascetic': return { title: pick(rng, RETREATS) };
+    case 'feat': return { title: pick(rng, FEATS) };
+    case 'extravagance': return { title: pick(rng, FOLLIES) };
+    case 'feud': return { rival: rivalOf(sim, s, p).id };
+    default: return {};
+  }
+}
+
+/** Apply an episode's effects to the society */
+function apply(sim, s, fx) {
+  const st = s.stats;
+  if (fx.glamour) st.glamour = Math.max(-0.15, Math.min(0.15, (st.glamour || 0) + fx.glamour));
+  if (fx.inspiration) st.inspiration = Math.max(0, Math.min(0.6, (st.inspiration || 0) + fx.inspiration));
+  if (fx.festivity) st.festivity = clamp01((st.festivity || 0) + fx.festivity);
+  if (fx.legitimacy) adjustLegitimacy(s, fx.legitimacy);
+  if (fx.stores) st.stores = (st.stores || 0) * (1 - fx.stores);
+  for (const t of ['martial', 'curious', 'mercantile', 'pious']) if (fx[t]) s.traits[t] = clamp01(s.traits[t] + fx[t]);
+}
+
+/** Each year: the levels fade, and some notable people do something worth remembering */
+function livesPhase(sim) {
+  const { rng, chronicle } = sim;
+  for (const s of sim.societies) {
+    if (s.extinct) continue;
+    const st = s.stats;
+    if (st.glamour) st.glamour *= 0.93;
+    if (st.inspiration) st.inspiration *= 0.95;
+    if (st.festivity) st.festivity *= 0.93;
+  }
+  for (const p of [...sim.living]) {
+    const rate = RATE[p.role];
+    if (!rate || rng() >= rate) continue;
+    const s = sim.societies.find(x => x.id === p.societyId);
+    if (!s || s.extinct || totalPopulation(s) < 100) continue;
+    const options = Object.entries(EPISODES).filter(([, k]) => k.roles.includes(p.role) && (!k.need || k.need(s, sim, p)))
+      .map(([kind, k]) => [kind, Math.max(0, k.w(p, sim))]).filter(([, w]) => w > 0);
+    const total = options.reduce((a, [, w]) => a + w, 0);
+    if (!total) continue;
+    let r = rng() * total, kind = options[0][0];
+    for (const [k, w] of options) { if ((r -= w) <= 0) { kind = k; break; } }
+    const k = EPISODES[kind];
+    const data = { kind, good: k.good, ...details(sim, s, p, kind) };
+    apply(sim, s, k.fx);
+    const causes = [];
+    if (kind === 'generosity') causes.push({ kind: 'condition', key: (s.stats.hunger ?? 0) > 1 ? 'hunger' : 'hard_times' });
+    if (kind === 'madness') causes.push({ kind: 'condition', key: 'old_age', value: sim.year - p.born });
+    chronicle.record({ year: sim.year, type: 'personal', actors: [s.id], people: [p.id, ...(data.rival ? [data.rival] : [])], causes, data });
+  }
+}
+
+/** How the lives of its great colour a society now, in words (for the viewer) */
+function courtLife(s) {
+  const st = s.stats || {};
+  const out = [];
+  if ((st.glamour || 0) > 0.03) out.push('admired');
+  else if ((st.glamour || 0) < -0.03) out.push('scandalised');
+  if ((st.inspiration || 0) > 0.1) out.push('inspired');
+  if ((st.festivity || 0) > 0.2) out.push('festive');
+  return out;
+}
+
+return { EPISODES, livesPhase, courtLife };
 })();
 
 // ---- src/peoples.js
@@ -5674,7 +5917,7 @@ function tradePhase(sim) {
       const learned = [];
       for (const tagId of Object.keys(teacher.knowledge)) {
         if (!canDiscover(learner, sim.world, tagId, sim)) continue;
-        const p = 0.01 * (0.5 + learner.traits.curious) * (1 + (a.traits.mercantile + b.traits.mercantile) / 2);
+        const p = 0.01 * (0.5 + learner.traits.curious) * (1 + (a.traits.mercantile + b.traits.mercantile) / 2) * (1 + (learner.stats.inspiration || 0));
         if (rng() >= p) continue;
         learner.knowledge[tagId] = { acquired: sim.year, source: 'learned', fromId: teacher.id, retention: 1, suppressed: false };
         learned.push(tagId);
@@ -5712,6 +5955,7 @@ const { TECH } = __src_tech_js;
 const { canDiscover, cellCapacity, createSociety, demographyYear, rangeCapacity, recoverLand, setNomadRange, territoryCells, totalPopulation, updateCapacity, updateLand, updateStores } = __src_society_js;
 const { Chronicle } = __src_chronicle_js;
 const { watch } = __src_deeds_js;
+const { livesPhase } = __src_lives_js;
 const { checkExtinction, isAncestorOrSelf } = __src_relations_js;
 const { tryExpand, trySplit } = __src_growth_js;
 const { rollDisasters } = __src_disasters_js;
@@ -5769,7 +6013,8 @@ function step(sim, years) {
         const pop = totalPopulation(s);
         const chance = TECH[tagId].discovery * (0.5 + s.traits.curious) * Math.log10(Math.max(pop, 10)) *
                        (inventor ? 2 : 1) * (s.knowledge.writing ? 1.25 : 1) * orderOf(s).discovery *
-                       (s.stats.works?.library ? 1.15 : 1); // a great library
+                       (s.stats.works?.library ? 1.15 : 1) * // a great library
+                       (1 + (s.stats.inspiration || 0)); // patrons, sages and their books (lives.js)
         if (rng() < chance) {
           s.knowledge[tagId] = { acquired: sim.year, source: 'invented', fromId: null, retention: 1, suppressed: false };
           if (!inventor && pop >= 150 && rng() < 0.5) inventor = createIndividual(sim, s, 'inventor');
@@ -5880,6 +6125,7 @@ function step(sim, years) {
     tradePhase(sim);
     diseasePhase(sim);
     individualsPhase(sim);
+    livesPhase(sim);
     schismPhase(sim);
     hordesPhase(sim);
     ordersPhase(sim);
@@ -5992,6 +6238,7 @@ const { involved } = __src_deeds_js;
 const { deedPhrases } = __src_deeds_js;
 const { legacyOf } = __src_deeds_js;
 const { characterOf } = __src_deeds_js;
+const { courtLife } = __src_lives_js;
 
 /* ---------- constants ---------- */
 
@@ -6085,7 +6332,7 @@ function snapshot(sim) {
       tradePartners: s.stats.tradePartners || 0, order: s.order.type, orderSince: s.order.since, legitimacy: s.order.legitimacy,
       sick: s.epidemic ? s.epidemic.id : 0, load: s.health.load, immunity: s.health.immunity,
       pressure: s.stats.pressure, stores: s.stats.stores || 0, granaries: s.lifestyle === 'settled' && !!s.knowledge.pottery,
-      navy: navalStrength(s, sim.world), sailing: !!s.knowledge.sailing, culture: s.culture });
+      navy: navalStrength(s, sim.world), sailing: !!s.knowledge.sailing, culture: s.culture, court: courtLife(s) });
   }
   const trade = (sim.trade || []).map(t => [t.a, t.b, t.bySea]);
   const alliances = (sim.alliances || []).filter(x => x.ended === null).map(x => [x.a, x.b, x.againstId]);
@@ -6875,6 +7122,14 @@ function peoplesText(id, now, snap) {
     .map(([k, n]) => `${linkSoc(k)} ${Math.round((100 * n) / total)}%`).join(' · ');
 }
 
+/** How the lives of its great colour a society in the year shown, and the last thing they did (lives.js) */
+const COURT = { admired: 'admired (happier)', scandalised: 'scandalised (unhappier)', inspired: 'inspired (more discoveries)', festive: 'festive (closer to neighbours)' };
+function courtText(id, now) {
+  const words = (now.court || []).map(w => COURT[w]).join(' · ') || 'quiet';
+  const last = state.sim.chronicle.events.findLast(e => e.type === 'personal' && e.actors[0] === id && e.year <= state.t);
+  return words + (last ? `<br><span class="note">${last.year}: ${narrate(last)}</span>` : '');
+}
+
 /** A society's fleet, compared with the strongest in the world at the time */
 function fleetText(now, snap) {
   if (!now.navy) return 'none';
@@ -6909,6 +7164,7 @@ function showSociety(id) {
       <dt>Peoples</dt><dd>${peoplesText(id, now, snap)}</dd>
       <dt>Cities</dt><dd>${citiesAt(sim, state.t).filter(c => snap.owners[c.cellId] === id)
         .map(c => `${esc(c.name)}${c.works.length ? ` <span class="note">(${esc(c.works.join(', '))})</span>` : ''}`).join(' · ') || 'none'}</dd>
+      <dt>Court life</dt><dd>${courtText(id, now)}</dd>
       <dt>Fleet</dt><dd>${fleetText(now, snap)}</dd>
       <dt>Government</dt><dd>${ORDERS[now.order].label} since ${now.orderSince} · legitimacy ${Math.round(now.legitimacy * 100)}%</dd>
       <dt>Faith</dt><dd>${faithName(now.faithId)}</dd>

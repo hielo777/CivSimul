@@ -76,6 +76,9 @@ export function diplomacyPhase(sim) {
       if (!rel) continue;
       if (s.faithId && s.faithId === t.faithId) rel.trust = Math.min(1, rel.trust + 0.002);
       if (allianceBetween(sim, s.id, t.id)) rel.trust = Math.min(1, rel.trust + 0.003);
+      // Feasts, games and fashions bring neighbours together (lives.js)
+      const festive = (s.stats.festivity || 0) + (t.stats.festivity || 0);
+      if (festive) rel.trust = Math.min(1, rel.trust + 0.0015 * festive);
     }
   }
 

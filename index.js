@@ -30,4 +30,5 @@ export * from './src/schisms.js';
 export * from './src/cities.js';
 export * from './src/save.js';
 export * from './src/deeds.js';
+export * from './src/lives.js';
 export * from './src/sim.js';

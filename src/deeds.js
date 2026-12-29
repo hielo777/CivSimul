@@ -146,6 +146,7 @@ function countDeeds(sim, e) {
     case 'succession_crisis': if (d.outcome === 'usurped') add(P(d.claimant), 'seized'); break;
     case 'new_order': add(P(d.leader ?? e.people?.[0]), 'orders'); break;
     case 'horde_rises': add(P(d.khan), 'hordes'); break;
+    case 'personal': add(P(e.people[0]), d.kind); if (d.rival) add(P(d.rival), 'feud'); break;
   }
 }
 
@@ -198,6 +199,7 @@ export function deedsOf(sim, id, events = sim.chronicle.events) {
       case 'alliance_broken': if (parts.includes('betrayed')) put('betrayed', e, e.actors.find(s => s !== p.societyId)); break;
       case 'union': if (parts.includes('united')) put('united', e, e.actors[1]); break;
       case 'martyrdom': if (first) put('martyr', e, e.actors[1]); break;
+      case 'personal': if (first) put(d.kind, e, d.kind === 'feud' ? d.rival : d.title); else if (d.rival === id) put('feud', e, e.people[0]); break;
     }
   }
   return [...out.values()];
@@ -206,6 +208,9 @@ export function deedsOf(sim, id, events = sim.chronicle.events) {
 const DEED_WEIGHT = {
   faith: 10, converted: 3, invented: 6, house: 4, seized: 5, order: 6, horde: 8, freed: 6, lostLand: 1, realmFell: 6, realmBroke: 6,
   conquered: 7, warWon: 1.5, warLost: 0.5, sacked: 3, built: 4, city: 2, expanded: 0.6, allied: 1, betrayed: 2, united: 6, martyr: 4,
+  // personal lives (lives.js): distinctions, and scandals (infamy is remembered too)
+  feast: 1.5, games: 1.5, patronage: 3, romance: 1, generosity: 3, treatise: 3, fashion: 2, ascetic: 1.5, feat: 1.5,
+  affair: 1, extravagance: 1.5, corruption: 1, madness: 2, disgrace: 1.5, feud: 1,
 };
 
 /**
@@ -273,6 +278,23 @@ export function deedPhrases(sim, id, n, x, events) {
   say('betrayed', () => `broke faith with ${peoples(g('betrayed').items, n)}`);
   const lostN = lostCells(g('lostLand'));
   if (by('lostLand')) out.push({ text: `lost ${num(lostN)} ${lostN === 1 ? 'province' : 'provinces'} to rebels and breakaways`, weight: Math.min(8, 0.25 * lostN) - 20 }); // losses after gains
+  // personal lives: what set them apart
+  say('patronage', () => `was patron of the ${listNames(g('patronage').items)}`);
+  say('treatise', () => `wrote ${listNames(g('treatise').items)}`);
+  say('generosity', () => `opened the granaries to the hungry${g('generosity').events.length > 1 ? ` ${times(g('generosity').events.length)}` : ''}`);
+  say('feast', () => `held ${listNames(g('feast').items)}`);
+  say('games', () => `held ${listNames(g('games').items)}`);
+  say('fashion', () => `made ${listNames(g('fashion').items)} the fashion`);
+  say('ascetic', () => `spent ${listNames(g('ascetic').items)} in prayer`);
+  say('feat', () => listNames(g('feat').items));
+  say('romance', () => 'was famed for a great love');
+  // scandals, after achievements
+  say('affair', () => 'caused a scandal with a love affair', -4);
+  say('extravagance', () => `squandered the stores on ${listNames(g('extravagance').items)}`, -4);
+  say('corruption', () => 'was caught taking bribes', -4);
+  say('disgrace', () => 'fell from grace in a scandal', -4);
+  say('feud', () => `feuded with ${listNames(g('feud').items.map(id => (x.p ? x.p(id) : 'a rival')))}`, -5);
+  say('madness', () => 'fell into madness in old age', -3);
   // setbacks come after achievements
   say('realmBroke', () => `saw the realm of the ${listNames(g('realmBroke').items.map(n))} break apart`, -10);
   say('realmFell', () => `saw the realm of the ${listNames(g('realmFell').items.map(n))} fall`, -10);
@@ -295,7 +317,13 @@ export function characterOf(sim, id) {
   if (D.collapses) return 'a ruler under whom the realm broke apart';
   if ((D.conquests || 0) >= 2 || (D.gained || 0) >= 10 || ((D.conquests || 0) && (D.won || 0) >= 3)) return 'a conqueror';
   if ((D.ceded || 0) >= 6) return p.role === 'ruler' ? 'a ruler under whom the realm broke apart' : 'a commander of lost causes';
+  if (D.madness) return 'a ruler who fell into madness';
+  const scandals = (D.affair || 0) + (D.extravagance || 0) + (D.corruption || 0) + (D.disgrace || 0);
+  if (scandals >= 2) return 'dogged by scandal';
   if ((D.works || 0) + (D.cities || 0) >= 2) return 'a builder';
+  if ((D.patronage || 0) + (D.treatise || 0) >= 2) return p.role === 'inventor' ? 'a great sage' : 'a patron of learning';
+  if ((D.feast || 0) + (D.games || 0) + (D.fashion || 0) >= 2) return p.role === 'trendsetter' ? 'the arbiter of taste' : 'a magnificent host';
+  if (D.generosity) return 'beloved for their generosity';
   if ((D.wars || 0) >= 4) return (D.won || 0) >= (D.wars || 0) * 0.6 ? 'a warrior' : 'an unlucky warrior';
   if ((D.unions || 0)) return 'a uniter of crowns';
   if ((D.alliances || 0) >= 2 && !(D.begun || 0) && reign >= 15) return 'a peacemaker';
@@ -308,8 +336,13 @@ export function characterOf(sim, id) {
 export function deedEpithet(p, reign) {
   const D = p.deeds || {};
   if ((D.conquests || 0) >= 2) return 'the Conqueror';
+  if (D.madness) return 'the Mad';
   if ((D.won || 0) >= 3 && (D.won || 0) >= 2 * (D.lost || 0)) return 'the Victorious';
   if ((D.works || 0) >= 2) return 'the Builder';
+  if ((D.feast || 0) + (D.games || 0) + (D.patronage || 0) >= 2) return 'the Magnificent';
+  if (D.generosity) return 'the Generous';
+  if ((D.affair || 0) + (D.extravagance || 0) >= 2) return 'the Debauched';
+  if ((D.patronage || 0) + (D.treatise || 0) >= 1 && p.traits.curiosity > 0.7) return 'the Learned';
   if ((D.unions || 0) >= 1 && (D.wars || 0) <= 1) return 'the Uniter';
   if (p.role === 'ruler' && (D.collapses || (D.ceded || 0) >= 15)) return 'the Unlucky'; // the realm broke apart under them
   if ((D.betrayals || 0) >= 1) return 'the Faithless';

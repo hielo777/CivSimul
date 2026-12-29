@@ -277,6 +277,7 @@ export function leadershipMood(sim, s) {
   if (ruler) mood += (ruler.traits.charisma - 0.5) * 0.15 - Math.max(0, ruler.traits.cruelty - 0.5) * 0.2;
   const faith = s.faithId && sim.faiths[s.faithId - 1];
   if (faith && sim.year - faith.foundedYear < 50) mood += 0.05;
+  mood += s.stats.glamour || 0; // the lives of its great: feasts and famous loves, or scandals (lives.js)
   return mood;
 }
 
@@ -366,7 +367,7 @@ export function individualsPhase(sim) {
     if (!livingWith(sim, s, 'prophet') && rng() < 0.0012 * (0.3 + s.traits.pious) * (1 + 4 * misery)) {
       foundFaith(sim, s, createIndividual(sim, s, 'prophet'));
     }
-    if (s.happiness > 0.5 && pop > 300 && rng() < 0.0012) {
+    if (s.happiness > 0.5 && pop > 300 && rng() < 0.0012 * (1 + 2 * (s.stats.festivity || 0))) { // fashions catch on in festive times (lives.js)
       culturalShift(sim, s, createIndividual(sim, s, 'trendsetter'));
     }
     if (s.happiness < 0.35 && pop >= 200 && !livingWith(sim, s, 'rebel') && rng() < 0.01) {

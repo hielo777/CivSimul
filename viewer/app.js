@@ -6,7 +6,7 @@ import {
   createSim, step, NARRATE, BIOMES, TECH, totalPopulation, fullName, personById,
   annotateImportance, ORDERS, rulerTitle, alliesOf, chronicleOf, accountsOf, navalStrength,
   writeHistory, writeHistoryAs, historyToMarkdown, citiesAt, saveSim, loadSim,
-  involved, deedPhrases, legacyOf, characterOf,
+  involved, deedPhrases, legacyOf, characterOf, courtLife,
 } from '../index.js';
 
 /* ---------- constants ---------- */
@@ -101,7 +101,7 @@ function snapshot(sim) {
       tradePartners: s.stats.tradePartners || 0, order: s.order.type, orderSince: s.order.since, legitimacy: s.order.legitimacy,
       sick: s.epidemic ? s.epidemic.id : 0, load: s.health.load, immunity: s.health.immunity,
       pressure: s.stats.pressure, stores: s.stats.stores || 0, granaries: s.lifestyle === 'settled' && !!s.knowledge.pottery,
-      navy: navalStrength(s, sim.world), sailing: !!s.knowledge.sailing, culture: s.culture });
+      navy: navalStrength(s, sim.world), sailing: !!s.knowledge.sailing, culture: s.culture, court: courtLife(s) });
   }
   const trade = (sim.trade || []).map(t => [t.a, t.b, t.bySea]);
   const alliances = (sim.alliances || []).filter(x => x.ended === null).map(x => [x.a, x.b, x.againstId]);
@@ -891,6 +891,14 @@ function peoplesText(id, now, snap) {
     .map(([k, n]) => `${linkSoc(k)} ${Math.round((100 * n) / total)}%`).join(' · ');
 }
 
+/** How the lives of its great colour a society in the year shown, and the last thing they did (lives.js) */
+const COURT = { admired: 'admired (happier)', scandalised: 'scandalised (unhappier)', inspired: 'inspired (more discoveries)', festive: 'festive (closer to neighbours)' };
+function courtText(id, now) {
+  const words = (now.court || []).map(w => COURT[w]).join(' · ') || 'quiet';
+  const last = state.sim.chronicle.events.findLast(e => e.type === 'personal' && e.actors[0] === id && e.year <= state.t);
+  return words + (last ? `<br><span class="note">${last.year}: ${narrate(last)}</span>` : '');
+}
+
 /** A society's fleet, compared with the strongest in the world at the time */
 function fleetText(now, snap) {
   if (!now.navy) return 'none';
@@ -925,6 +933,7 @@ function showSociety(id) {
       <dt>Peoples</dt><dd>${peoplesText(id, now, snap)}</dd>
       <dt>Cities</dt><dd>${citiesAt(sim, state.t).filter(c => snap.owners[c.cellId] === id)
         .map(c => `${esc(c.name)}${c.works.length ? ` <span class="note">(${esc(c.works.join(', '))})</span>` : ''}`).join(' · ') || 'none'}</dd>
+      <dt>Court life</dt><dd>${courtText(id, now)}</dd>
       <dt>Fleet</dt><dd>${fleetText(now, snap)}</dd>
       <dt>Government</dt><dd>${ORDERS[now.order].label} since ${now.orderSince} · legitimacy ${Math.round(now.legitimacy * 100)}%</dd>
       <dt>Faith</dt><dd>${faithName(now.faithId)}</dd>

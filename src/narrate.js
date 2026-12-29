@@ -22,6 +22,25 @@ function deathText(e) {
 const RUIN = { walls: () => 'throw down its walls', temple: () => 'desecrate its great temple', palace: w => `loot ${w.name}`,
                library: () => 'burn its great library', harbour: () => 'burn its harbour' };
 
+/** Personal lives (lives.js): P is the person, S the society */
+const PERSONAL = {
+  feast:        (e, P, S) => `${P} of the ${S} holds ${e.data.title}; the people speak of it for years.`,
+  games:        (e, P, S) => `${P} holds ${e.data.title}, and the ${S} flock to watch.`,
+  patronage:    (e, P, S) => `${P} becomes patron of the ${e.data.title}${e.data.city ? ` of ${e.data.city}` : ''}, and new ideas flourish among the ${S}.`,
+  romance:      (e, P, S) => `The love of ${P} becomes a song sung across the land of the ${S}.`,
+  generosity:   (e, P, S) => `In hard times ${P} opens the granaries to the hungry of the ${S}.`,
+  treatise:     (e, P, S) => `${P} of the ${S} writes ${e.data.title}.`,
+  fashion:      (e, P, S) => `${P} makes ${e.data.title} the fashion among the ${S}.`,
+  ascetic:      (e, P, S) => `The prophet ${P} spends ${e.data.title} in prayer, and the ${S} marvel at it.`,
+  feat:         (e, P, S) => `${P} of the ${S} ${e.data.title}.`,
+  affair:       (e, P, S) => `Scandal among the ${S}: the love affair of ${P} with a courtier is the talk of the land.`,
+  extravagance: (e, P, S) => `${P} empties the stores of the ${S} to build ${e.data.title}.`,
+  corruption:   (e, P, S) => `${P} of the ${S} is caught taking bribes.`,
+  madness:      (e, P, S) => `${P}, ruler of the ${S}, falls into madness.`,
+  disgrace:     (e, P, S) => `The prophet ${P} falls from grace in a scandal that shakes the faithful of the ${S}.`,
+  feud:         (e, P, S, x) => `A bitter feud between ${P} and ${x.p(e.people[1])} divides the ${S}.`,
+};
+
 export const NARRATE = {
   founding:       (e, n) => `${n(e.actors[0])} appear as a band of ${e.data.population} nomads.`,
   discovery:      (e, n, x) => e.data.inventor
@@ -163,5 +182,6 @@ export const NARRATE = {
                                 (e.data.destroyed.length ? ` and ${listNames(e.data.destroyed.map(w => RUIN[w.type](w)))}.` : '.'),
   city_ruined:       (e, n) => `${e.data.city}, once a city of the ${n(e.actors[0])}, is abandoned and falls into ruin` +
                                 (e.data.works.length ? `, with ${listNames(e.data.works)}.` : '.'),
+  personal:          (e, n, x) => PERSONAL[e.data.kind](e, x.p(e.people[0]), n(e.actors[0]), x),
   martyrdom:         (e, n, x) => `${x.p(e.people[0])} of the ${n(e.actors[0])} dies a martyr resisting the ${n(e.actors[1])}.`,
 };

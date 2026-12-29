@@ -16,6 +16,7 @@ import { TECH } from './tech.js';
 import { canDiscover, cellCapacity, createSociety, demographyYear, rangeCapacity, recoverLand, setNomadRange, territoryCells, totalPopulation, updateCapacity, updateLand, updateStores } from './society.js';
 import { Chronicle } from './chronicle.js';
 import { watch } from './deeds.js';
+import { livesPhase } from './lives.js';
 import { checkExtinction, isAncestorOrSelf } from './relations.js';
 import { tryExpand, trySplit } from './growth.js';
 import { rollDisasters } from './disasters.js';
@@ -73,7 +74,8 @@ export function step(sim, years) {
         const pop = totalPopulation(s);
         const chance = TECH[tagId].discovery * (0.5 + s.traits.curious) * Math.log10(Math.max(pop, 10)) *
                        (inventor ? 2 : 1) * (s.knowledge.writing ? 1.25 : 1) * orderOf(s).discovery *
-                       (s.stats.works?.library ? 1.15 : 1); // a great library
+                       (s.stats.works?.library ? 1.15 : 1) * // a great library
+                       (1 + (s.stats.inspiration || 0)); // patrons, sages and their books (lives.js)
         if (rng() < chance) {
           s.knowledge[tagId] = { acquired: sim.year, source: 'invented', fromId: null, retention: 1, suppressed: false };
           if (!inventor && pop >= 150 && rng() < 0.5) inventor = createIndividual(sim, s, 'inventor');
@@ -184,6 +186,7 @@ export function step(sim, years) {
     tradePhase(sim);
     diseasePhase(sim);
     individualsPhase(sim);
+    livesPhase(sim);
     schismPhase(sim);
     hordesPhase(sim);
     ordersPhase(sim);
