@@ -6,7 +6,7 @@ import {
   createSim, step, NARRATE, BIOMES, TECH, totalPopulation, fullName, personById,
   annotateImportance, ORDERS, rulerTitle, alliesOf, chronicleOf, accountsOf, navalStrength,
   writeHistory, writeHistoryAs, historyToMarkdown, citiesAt, saveSim, loadSim,
-  involved, deedPhrases, legacyOf, characterOf, courtLife,
+  involved, deedPhrases, legacyOf, characterOf, courtLife, byId,
 } from '../index.js';
 
 /* ---------- constants ---------- */
@@ -22,6 +22,9 @@ const ROLE_LABELS = { ruler: 'Ruler', chief: 'Chief', prophet: 'Prophet', invent
 const FATES = { conquered: 'conquered', dissolved: 'dissolved', disaster: 'destroyed by disaster', epidemic: 'wiped out by plague', united: 'united with another people', died_out: 'died out' };
 const SNAP_EVERY = 5;
 const CELL = 18; // canvas pixels per cell (before device-pixel scaling)
+/** Map sizes by area: normal (48 × 30 cells), and 2, 3 and 4 times larger, keeping its shape */
+const MAP_SIZES = { 1: [48, 30], 2: [68, 42], 3: [83, 52], 4: [96, 60] };
+const sizeOf = sim => Object.keys(MAP_SIZES).find(k => MAP_SIZES[k][0] === sim.world.width && MAP_SIZES[k][1] === sim.world.height) ?? '1';
 
 /* ---------- state ---------- */
 
@@ -92,7 +95,7 @@ const legacyWord = v => (v >= 60 ? 'world-changing' : v >= 30 ? 'great' : v >= 1
 function snapshot(sim) {
   const owners = new Int16Array(sim.world.cells.length);
   const cultures = new Int16Array(sim.world.cells.length);
-  sim.world.cells.forEach((c, i) => { owners[i] = c.ownerId ?? -1; cultures[i] = c.culture ?? (c.ownerId !== null ? sim.societies.find(s => s.id === c.ownerId)?.culture ?? -1 : -1); });
+  sim.world.cells.forEach((c, i) => { owners[i] = c.ownerId ?? -1; cultures[i] = c.culture ?? (c.ownerId !== null ? byId(sim, c.ownerId)?.culture ?? -1 : -1); });
   const soc = new Map();
   for (const s of sim.societies) {
     if (s.extinct) continue;
@@ -145,16 +148,18 @@ function present(sim, snaps, { keepView = false } = {}) {
   setupCanvas();
   $('#seed').value = sim.seed;
   if (sim.options?.world?.continents) $('#continents').value = sim.options.world.continents;
+  $('#mapsize').value = sizeOf(sim);
   setYearsChoice(years);
   $('#continue-group').hidden = $('#save').hidden = false;
   // a saved world is the same as its seed run for as many years, so the link still finds it
-  location.hash = `seed=${sim.seed}&years=${years}&continents=${sim.options?.world?.continents ?? 2}`;
+  location.hash = `seed=${sim.seed}&years=${years}&continents=${sim.options?.world?.continents ?? 2}${sizeOf(sim) !== '1' ? `&size=${sizeOf(sim)}` : ''}`;
   if (!keepView) showDetailsHint();
   renderAll(!keepView);
 }
 
-async function run(seed, years, continents = 2) {
-  const sim = createSim(seed, { world: { continents } });
+async function run(seed, years, continents = 2, size = 1) {
+  const [width, height] = MAP_SIZES[size] || MAP_SIZES[1];
+  const sim = createSim(seed, { width, height, world: { continents } });
   const snaps = [snapshot(sim)];
   await advance(sim, snaps, years);
   present(sim, snaps);
@@ -1136,7 +1141,7 @@ $('#load-file').addEventListener('change', e => { const f = e.target.files[0]; e
 $('#continue').addEventListener('click', () => continueRun(+$('#more').value));
 document.addEventListener('dragover', e => e.preventDefault());
 document.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) loadWorld(f); });
-$('#run-form').addEventListener('submit', e => { e.preventDefault(); run(+$('#seed').value || 1, +$('#years').value, +$('#continents').value); });
+$('#run-form').addEventListener('submit', e => { e.preventDefault(); run(+$('#seed').value || 1, +$('#years').value, +$('#continents').value, +$('#mapsize').value); });
 document.addEventListener('keydown', e => {
   if (!state.sim || e.target.matches('input, select')) return;
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
@@ -1150,4 +1155,5 @@ const params = new URLSearchParams(location.hash.slice(1));
 if (params.get('seed')) $('#seed').value = params.get('seed');
 if (params.get('years')) setYearsChoice(+params.get('years'));
 if (params.get('continents')) $('#continents').value = params.get('continents');
-run(+$('#seed').value || 42, +$('#years').value || 1000, +$('#continents').value || 2);
+if (MAP_SIZES[params.get('size')]) $('#mapsize').value = params.get('size');
+run(+$('#seed').value || 42, +$('#years').value || 1000, +$('#continents').value || 2, +$('#mapsize').value || 1);

@@ -2,7 +2,12 @@
 
 export const listNames = a => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
 
-export const byId = (sim, id) => sim.societies.find(x => x.id === id);
+/** A society by id. Societies are only ever added in id order (relations.js), so id n sits at index n − 1;
+ *  the search is a fallback in case that ever changes. */
+export const byId = (sim, id) => {
+  const s = sim.societies[id - 1];
+  return s && s.id === id ? s : sim.societies.find(x => x.id === id);
+};
 
 export const clamp01 = v => Math.max(0, Math.min(1, v));
 

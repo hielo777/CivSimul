@@ -5,6 +5,7 @@
  * By sea, a society that knows Boats can hop across a couple of ocean cells; one that knows
  * Sailing can cross open water and reach islands and other continents.
  */
+import { byId } from './util.js';
 import { BIOMES, neighbors } from './world.js';
 
 /** How many ocean cells a society can cross */
@@ -77,5 +78,5 @@ export function seaNeighbors(sim, s) {
     const owner = sim.world.cells[id].ownerId;
     if (how.bySea && owner !== null && owner !== s.id) ids.add(owner);
   }
-  return [...ids].map(id => sim.societies.find(x => x.id === id)).filter(x => x && !x.extinct);
+  return [...ids].map(id => byId(sim, id)).filter(x => x && !x.extinct);
 }

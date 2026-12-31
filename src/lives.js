@@ -15,7 +15,7 @@
  * Every episode is recorded as a 'personal' event (data.kind says which), names the person, and counts
  * toward their deeds, epithets and legacy (deeds.js).
  */
-import { clamp01 } from './util.js';
+import { clamp01, byId } from './util.js';
 import { totalPopulation } from './society.js';
 import { adjustLegitimacy } from './orderTypes.js';
 import { citiesOf } from './cities.js';
@@ -116,7 +116,7 @@ export function livesPhase(sim) {
   for (const p of [...sim.living]) {
     const rate = RATE[p.role];
     if (!rate || rng() >= rate) continue;
-    const s = sim.societies.find(x => x.id === p.societyId);
+    const s = byId(sim, p.societyId);
     if (!s || s.extinct || totalPopulation(s) < 100) continue;
     const options = Object.entries(EPISODES).filter(([, k]) => k.roles.includes(p.role) && (!k.need || k.need(s, sim, p)))
       .map(([kind, k]) => [kind, Math.max(0, k.w(p, sim))]).filter(([, w]) => w > 0);

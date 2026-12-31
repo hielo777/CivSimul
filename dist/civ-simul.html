@@ -233,6 +233,9 @@ span.chip[title] { cursor: help; }
       <label>Continents
         <select id="continents"><option>1</option><option selected>2</option><option>3</option></select>
       </label>
+      <label title="Map area. Larger maps hold more peoples and take longer: about 2× the time at 4× the area for 1000 years">Map
+        <select id="mapsize"><option value="1" selected>Normal</option><option value="2">2× larger</option><option value="3">3× larger</option><option value="4">4× larger</option></select>
+      </label>
       <label>Years
         <select id="years">
           <option>500</option><option selected>1000</option><option>1500</option><option>2000</option>
@@ -379,23 +382,37 @@ class Chronicle {
 
   forSociety(societyId) { return this.events.filter(e => e.actors.includes(societyId)); }
 
-  /** Most recent event of a type for a society, used to link causes */
-  lastOf(type, societyId, sinceYear = -Infinity) {
-    for (let i = this.events.length - 1; i >= 0; i--) {
-      const e = this.events[i];
-      if (e.year < sinceYear) break;
-      if (e.type === type && e.actors.includes(societyId)) return e;
+  /**
+   * Indexes for the lookups below: the latest event of each type for each society, and for each pair.
+   * Events are never changed once recorded and come in year order, so the latest one indexed is the
+   * same one a backward scan would find. Built lazily (a loaded chronicle catches up on first use) and
+   * never saved: it is rebuilt from the events.
+   */
+  #bySoc = new Map();
+  #byPair = new Map();
+  #indexed = 0;
+  #catchUp() {
+    for (; this.#indexed < this.events.length; this.#indexed++) {
+      const e = this.events[this.#indexed];
+      const ids = [...new Set(e.actors)];
+      for (const a of ids) {
+        this.#bySoc.set(`${e.type}|${a}`, e);
+        for (const b of ids) if (a <= b) this.#byPair.set(`${e.type}|${a}|${b}`, e);
+      }
     }
-    return null;
+  }
+
+  /** Most recent event of a type for a society (since a given year), used to link causes */
+  lastOf(type, societyId, sinceYear = -Infinity) {
+    this.#catchUp();
+    const e = this.#bySoc.get(`${type}|${societyId}`);
+    return e && e.year >= sinceYear ? e : null;
   }
 
   /** Most recent event of a type involving both societies (e.g. the last war between them) */
   lastBetween(type, a, b) {
-    for (let i = this.events.length - 1; i >= 0; i--) {
-      const e = this.events[i];
-      if (e.type === type && e.actors.includes(a) && e.actors.includes(b)) return e;
-    }
-    return null;
+    this.#catchUp();
+    return this.#byPair.get(a <= b ? `${type}|${a}|${b}` : `${type}|${b}|${a}`) ?? null;
   }
 
   /** Walk back through causes: "why did this happen?" */
@@ -422,7 +439,12 @@ const __src_util_js = (() => {
 
 const listNames = a => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
 
-const byId = (sim, id) => sim.societies.find(x => x.id === id);
+/** A society by id. Societies are only ever added in id order (relations.js), so id n sits at index n − 1;
+ *  the search is a fallback in case that ever changes. */
+const byId = (sim, id) => {
+  const s = sim.societies[id - 1];
+  return s && s.id === id ? s : sim.societies.find(x => x.id === id);
+};
 
 const clamp01 = v => Math.max(0, Math.min(1, v));
 
@@ -973,6 +995,7 @@ const __src_travel_js = (() => {
  * By sea, a society that knows Boats can hop across a couple of ocean cells; one that knows
  * Sailing can cross open water and reach islands and other continents.
  */
+const { byId } = __src_util_js;
 const { BIOMES, neighbors } = __src_world_js;
 
 /** How many ocean cells a society can cross */
@@ -1045,7 +1068,7 @@ function seaNeighbors(sim, s) {
     const owner = sim.world.cells[id].ownerId;
     if (how.bySea && owner !== null && owner !== s.id) ids.add(owner);
   }
-  return [...ids].map(id => sim.societies.find(x => x.id === id)).filter(x => x && !x.extinct);
+  return [...ids].map(id => byId(sim, id)).filter(x => x && !x.extinct);
 }
 
 return { seaRange, reachable, seaNeighbors };
@@ -1054,6 +1077,7 @@ return { seaRange, reachable, seaNeighbors };
 // ---- src/society.js
 const __src_society_js = (() => {
 /** Societies: creation, names, carrying capacity, land use, demography, discovery eligibility */
+const { byId } = __src_util_js;
 const { newOrder, orderOf } = __src_orderTypes_js;
 const { AGE_BANDS, AGE_BAND_YEARS, BASE_MORTALITY, FERTILE_BANDS } = __src_config_js;
 const { BIOMES, neighbors } = __src_world_js;
@@ -1072,7 +1096,7 @@ function canDiscover(society, world, tagId, sim = null) {
     let cells = territoryCells(society, world);
     if (t.tradable && sim && society.stats.tradeAccess?.length) {
       for (const id of society.stats.tradeAccess) {
-        const partner = sim.societies.find(x => x.id === id);
+        const partner = byId(sim, id);
         if (partner && !partner.extinct) cells = cells.concat(territoryCells(partner, world));
       }
     }
@@ -1575,13 +1599,31 @@ function checkExtinction(sim, s) {
  * @property {number|null} ended      year it ended
  */
 
+/**
+ * Alliances that may still be active, in their original order: a cache over sim.alliances that takes in new
+ * alliances as they are added and drops ended ones from time to time. Alliances never revive once ended,
+ * so filtering this list on `ended === null` gives exactly the active ones. Not saved; rebuilt when needed.
+ */
+const MAYBE_ACTIVE = new WeakMap();
+function maybeActive(sim) {
+  const all = sim.alliances;
+  if (!all) return [];
+  let c = MAYBE_ACTIVE.get(all);
+  if (!c) MAYBE_ACTIVE.set(all, c = { seen: 0, list: [] });
+  if (c.seen !== all.length) {
+    for (; c.seen < all.length; c.seen++) c.list.push(all[c.seen]);
+    c.list = c.list.filter(x => x.ended === null);
+  }
+  return c.list;
+}
+
 /** The active alliance between two societies, if any */
 const allianceBetween = (sim, a, b) =>
-  (sim.alliances || []).find(x => x.ended === null && ((x.a === a && x.b === b) || (x.a === b && x.b === a))) || null;
+  maybeActive(sim).find(x => x.ended === null && ((x.a === a && x.b === b) || (x.a === b && x.b === a))) || null;
 
 /** Living allies of a society */
 function alliesOf(sim, s) {
-  return (sim.alliances || []).filter(x => x.ended === null && (x.a === s.id || x.b === s.id))
+  return maybeActive(sim).filter(x => x.ended === null && (x.a === s.id || x.b === s.id))
     .map(x => byId(sim, x.a === s.id ? x.b : x.a)).filter(x => x && !x.extinct);
 }
 
@@ -4968,7 +5010,7 @@ const __src_lives_js = (() => {
  * Every episode is recorded as a 'personal' event (data.kind says which), names the person, and counts
  * toward their deeds, epithets and legacy (deeds.js).
  */
-const { clamp01 } = __src_util_js;
+const { clamp01, byId } = __src_util_js;
 const { totalPopulation } = __src_society_js;
 const { adjustLegitimacy } = __src_orderTypes_js;
 const { citiesOf } = __src_cities_js;
@@ -5069,7 +5111,7 @@ function livesPhase(sim) {
   for (const p of [...sim.living]) {
     const rate = RATE[p.role];
     if (!rate || rng() >= rate) continue;
-    const s = sim.societies.find(x => x.id === p.societyId);
+    const s = byId(sim, p.societyId);
     if (!s || s.extinct || totalPopulation(s) < 100) continue;
     const options = Object.entries(EPISODES).filter(([, k]) => k.roles.includes(p.role) && (!k.need || k.need(s, sim, p)))
       .map(([kind, k]) => [kind, Math.max(0, k.w(p, sim))]).filter(([, w]) => w > 0);
@@ -6239,6 +6281,7 @@ const { deedPhrases } = __src_deeds_js;
 const { legacyOf } = __src_deeds_js;
 const { characterOf } = __src_deeds_js;
 const { courtLife } = __src_lives_js;
+const { byId } = __src_util_js;
 
 /* ---------- constants ---------- */
 
@@ -6253,6 +6296,9 @@ const ROLE_LABELS = { ruler: 'Ruler', chief: 'Chief', prophet: 'Prophet', invent
 const FATES = { conquered: 'conquered', dissolved: 'dissolved', disaster: 'destroyed by disaster', epidemic: 'wiped out by plague', united: 'united with another people', died_out: 'died out' };
 const SNAP_EVERY = 5;
 const CELL = 18; // canvas pixels per cell (before device-pixel scaling)
+/** Map sizes by area: normal (48 × 30 cells), and 2, 3 and 4 times larger, keeping its shape */
+const MAP_SIZES = { 1: [48, 30], 2: [68, 42], 3: [83, 52], 4: [96, 60] };
+const sizeOf = sim => Object.keys(MAP_SIZES).find(k => MAP_SIZES[k][0] === sim.world.width && MAP_SIZES[k][1] === sim.world.height) ?? '1';
 
 /* ---------- state ---------- */
 
@@ -6323,7 +6369,7 @@ const legacyWord = v => (v >= 60 ? 'world-changing' : v >= 30 ? 'great' : v >= 1
 function snapshot(sim) {
   const owners = new Int16Array(sim.world.cells.length);
   const cultures = new Int16Array(sim.world.cells.length);
-  sim.world.cells.forEach((c, i) => { owners[i] = c.ownerId ?? -1; cultures[i] = c.culture ?? (c.ownerId !== null ? sim.societies.find(s => s.id === c.ownerId)?.culture ?? -1 : -1); });
+  sim.world.cells.forEach((c, i) => { owners[i] = c.ownerId ?? -1; cultures[i] = c.culture ?? (c.ownerId !== null ? byId(sim, c.ownerId)?.culture ?? -1 : -1); });
   const soc = new Map();
   for (const s of sim.societies) {
     if (s.extinct) continue;
@@ -6376,16 +6422,18 @@ function present(sim, snaps, { keepView = false } = {}) {
   setupCanvas();
   $('#seed').value = sim.seed;
   if (sim.options?.world?.continents) $('#continents').value = sim.options.world.continents;
+  $('#mapsize').value = sizeOf(sim);
   setYearsChoice(years);
   $('#continue-group').hidden = $('#save').hidden = false;
   // a saved world is the same as its seed run for as many years, so the link still finds it
-  location.hash = `seed=${sim.seed}&years=${years}&continents=${sim.options?.world?.continents ?? 2}`;
+  location.hash = `seed=${sim.seed}&years=${years}&continents=${sim.options?.world?.continents ?? 2}${sizeOf(sim) !== '1' ? `&size=${sizeOf(sim)}` : ''}`;
   if (!keepView) showDetailsHint();
   renderAll(!keepView);
 }
 
-async function run(seed, years, continents = 2) {
-  const sim = createSim(seed, { world: { continents } });
+async function run(seed, years, continents = 2, size = 1) {
+  const [width, height] = MAP_SIZES[size] || MAP_SIZES[1];
+  const sim = createSim(seed, { width, height, world: { continents } });
   const snaps = [snapshot(sim)];
   await advance(sim, snaps, years);
   present(sim, snaps);
@@ -7367,7 +7415,7 @@ $('#load-file').addEventListener('change', e => { const f = e.target.files[0]; e
 $('#continue').addEventListener('click', () => continueRun(+$('#more').value));
 document.addEventListener('dragover', e => e.preventDefault());
 document.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) loadWorld(f); });
-$('#run-form').addEventListener('submit', e => { e.preventDefault(); run(+$('#seed').value || 1, +$('#years').value, +$('#continents').value); });
+$('#run-form').addEventListener('submit', e => { e.preventDefault(); run(+$('#seed').value || 1, +$('#years').value, +$('#continents').value, +$('#mapsize').value); });
 document.addEventListener('keydown', e => {
   if (!state.sim || e.target.matches('input, select')) return;
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
@@ -7381,7 +7429,8 @@ const params = new URLSearchParams(location.hash.slice(1));
 if (params.get('seed')) $('#seed').value = params.get('seed');
 if (params.get('years')) setYearsChoice(+params.get('years'));
 if (params.get('continents')) $('#continents').value = params.get('continents');
-run(+$('#seed').value || 42, +$('#years').value || 1000, +$('#continents').value || 2);
+if (MAP_SIZES[params.get('size')]) $('#mapsize').value = params.get('size');
+run(+$('#seed').value || 42, +$('#years').value || 1000, +$('#continents').value || 2, +$('#mapsize').value || 1);
 
 return {  };
 })();

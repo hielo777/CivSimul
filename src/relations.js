@@ -191,12 +191,30 @@ export function checkExtinction(sim, s) {
  * @property {number|null} ended      year it ended
  */
 
+/**
+ * Alliances that may still be active, in their original order: a cache over sim.alliances that takes in new
+ * alliances as they are added and drops ended ones from time to time. Alliances never revive once ended,
+ * so filtering this list on `ended === null` gives exactly the active ones. Not saved; rebuilt when needed.
+ */
+const MAYBE_ACTIVE = new WeakMap();
+function maybeActive(sim) {
+  const all = sim.alliances;
+  if (!all) return [];
+  let c = MAYBE_ACTIVE.get(all);
+  if (!c) MAYBE_ACTIVE.set(all, c = { seen: 0, list: [] });
+  if (c.seen !== all.length) {
+    for (; c.seen < all.length; c.seen++) c.list.push(all[c.seen]);
+    c.list = c.list.filter(x => x.ended === null);
+  }
+  return c.list;
+}
+
 /** The active alliance between two societies, if any */
 export const allianceBetween = (sim, a, b) =>
-  (sim.alliances || []).find(x => x.ended === null && ((x.a === a && x.b === b) || (x.a === b && x.b === a))) || null;
+  maybeActive(sim).find(x => x.ended === null && ((x.a === a && x.b === b) || (x.a === b && x.b === a))) || null;
 
 /** Living allies of a society */
 export function alliesOf(sim, s) {
-  return (sim.alliances || []).filter(x => x.ended === null && (x.a === s.id || x.b === s.id))
+  return maybeActive(sim).filter(x => x.ended === null && (x.a === s.id || x.b === s.id))
     .map(x => byId(sim, x.a === s.id ? x.b : x.a)).filter(x => x && !x.extinct);
 }

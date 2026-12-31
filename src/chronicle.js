@@ -37,23 +37,37 @@ export class Chronicle {
 
   forSociety(societyId) { return this.events.filter(e => e.actors.includes(societyId)); }
 
-  /** Most recent event of a type for a society, used to link causes */
-  lastOf(type, societyId, sinceYear = -Infinity) {
-    for (let i = this.events.length - 1; i >= 0; i--) {
-      const e = this.events[i];
-      if (e.year < sinceYear) break;
-      if (e.type === type && e.actors.includes(societyId)) return e;
+  /**
+   * Indexes for the lookups below: the latest event of each type for each society, and for each pair.
+   * Events are never changed once recorded and come in year order, so the latest one indexed is the
+   * same one a backward scan would find. Built lazily (a loaded chronicle catches up on first use) and
+   * never saved: it is rebuilt from the events.
+   */
+  #bySoc = new Map();
+  #byPair = new Map();
+  #indexed = 0;
+  #catchUp() {
+    for (; this.#indexed < this.events.length; this.#indexed++) {
+      const e = this.events[this.#indexed];
+      const ids = [...new Set(e.actors)];
+      for (const a of ids) {
+        this.#bySoc.set(`${e.type}|${a}`, e);
+        for (const b of ids) if (a <= b) this.#byPair.set(`${e.type}|${a}|${b}`, e);
+      }
     }
-    return null;
+  }
+
+  /** Most recent event of a type for a society (since a given year), used to link causes */
+  lastOf(type, societyId, sinceYear = -Infinity) {
+    this.#catchUp();
+    const e = this.#bySoc.get(`${type}|${societyId}`);
+    return e && e.year >= sinceYear ? e : null;
   }
 
   /** Most recent event of a type involving both societies (e.g. the last war between them) */
   lastBetween(type, a, b) {
-    for (let i = this.events.length - 1; i >= 0; i--) {
-      const e = this.events[i];
-      if (e.type === type && e.actors.includes(a) && e.actors.includes(b)) return e;
-    }
-    return null;
+    this.#catchUp();
+    return this.#byPair.get(a <= b ? `${type}|${a}|${b}` : `${type}|${b}|${a}`) ?? null;
   }
 
   /** Walk back through causes: "why did this happen?" */

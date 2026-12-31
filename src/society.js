@@ -1,4 +1,5 @@
 /** Societies: creation, names, carrying capacity, land use, demography, discovery eligibility */
+import { byId } from './util.js';
 import { newOrder, orderOf } from './orderTypes.js';
 import { AGE_BANDS, AGE_BAND_YEARS, BASE_MORTALITY, FERTILE_BANDS } from './config.js';
 import { BIOMES, neighbors } from './world.js';
@@ -17,7 +18,7 @@ export function canDiscover(society, world, tagId, sim = null) {
     let cells = territoryCells(society, world);
     if (t.tradable && sim && society.stats.tradeAccess?.length) {
       for (const id of society.stats.tradeAccess) {
-        const partner = sim.societies.find(x => x.id === id);
+        const partner = byId(sim, id);
         if (partner && !partner.extinct) cells = cells.concat(territoryCells(partner, world));
       }
     }
